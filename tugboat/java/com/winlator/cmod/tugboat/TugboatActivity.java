@@ -65,6 +65,7 @@ public class TugboatActivity extends AppCompatActivity {
     private static final String TAG = "Tugboat";
     private static final String PREF_CONTAINER_ID = "tugboat_container_id";
     private static final String PREF_STABLE_MODE = "tugboat_stable_mode";
+    private static final String PREF_FLICKER_FIX = "tugboat_flicker_fix";
     private static final int REQ_PICK_FOLDER = 7101;
     private static final int REQ_PICK_ZIP = 7102;
 
@@ -79,6 +80,7 @@ public class TugboatActivity extends AppCompatActivity {
     private Button driverButton;
     private Button modeButton;
     private Button updateButton;
+    private Button flickerButton;
     private TextView subtitleView;
     private TugboatUpdater.Release releaseAwaitingPermission;
     private Runnable afterReleaseAwaitingPermission;
@@ -218,6 +220,7 @@ public class TugboatActivity extends AppCompatActivity {
     private void refreshState() {
         updateDriverButton();
         updateModeButton();
+        updateFlickerButton();
         if (isGameInstalled()) {
             writeShortcut();
             setStatus("Ready. Tap Play to start. In game, tap the gamepad icon in the menu (Back button) to hide or edit the touch controls.", false);
@@ -271,6 +274,7 @@ public class TugboatActivity extends AppCompatActivity {
                 + "execArgs=" + TugboatConfig.execArgs(this) + (stableMode() ? " -force-gfx-direct" : "") + "\n"
                 + (stableMode() ? "box64Preset=STABILITY\n" : "")
                 + (stableMode() ? "graphicsDriverConfig=" + stableDriverConfig() + "\n" : "")
+                + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + "\n"
                 + "disableXinput=0\n";
         FileUtils.writeString(shortcutFile(), content);
     }
@@ -550,6 +554,25 @@ public class TugboatActivity extends AppCompatActivity {
         return config + ";frameSync=Always";
     }
 
+    private boolean flickerFix() {
+        return prefs().getBoolean(PREF_FLICKER_FIX, true);
+    }
+
+    private void toggleFlickerFix() {
+        prefs().edit().putBoolean(PREF_FLICKER_FIX, !flickerFix()).apply();
+        if (container != null && isGameInstalled()) writeShortcut();
+        updateFlickerButton();
+        Toast.makeText(this, flickerFix()
+                ? "Flicker fix on (GPU compression and early depth test off)"
+                : "Flicker fix off: a little faster, but may flicker", Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateFlickerButton() {
+        if (flickerButton != null) {
+            flickerButton.setText(flickerFix() ? "Flicker fix: On (tap to turn off)" : "Flicker fix: Off (tap to turn on)");
+        }
+    }
+
     private boolean stableMode() {
         return prefs().getBoolean(PREF_STABLE_MODE, false);
     }
@@ -596,6 +619,7 @@ public class TugboatActivity extends AppCompatActivity {
         zipButton.setText(play ? "Re-import from .zip" : "Import from .zip");
         driverButton.setVisibility(play ? View.VISIBLE : View.GONE);
         modeButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        flickerButton.setVisibility(play ? View.VISIBLE : View.GONE);
         advancedButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
         updateButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
     }
@@ -669,6 +693,8 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(driverButton);
         modeButton = makeButton("Mode", 0xFF3B4A5C, v -> toggleMode());
         root.addView(modeButton);
+        flickerButton = makeButton("Flicker fix", 0xFF3B4A5C, v -> toggleFlickerFix());
+        root.addView(flickerButton);
         updateButton = makeButton("Check for updates", 0xFF3B4A5C, v -> checkForUpdate(false, null));
         root.addView(updateButton);
         advancedButton = makeButton("Advanced settings", 0xFF3B4A5C, v -> startActivity(new Intent(this, MainActivity.class)));

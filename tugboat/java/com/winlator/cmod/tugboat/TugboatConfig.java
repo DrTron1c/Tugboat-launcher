@@ -23,9 +23,18 @@ public final class TugboatConfig {
     public static final String DRIVER_TURNIP = "turnip25.1.0";
     public static final String DRIVER_SYSTEM = "System";
 
-    /** No DXVK overlay, esync on, sysmem rendering for Turnip (fewer glitches). */
+    /**
+     * Turnip debug flags. The flicker fix is the one from the GTA IV port (LibertyRecompAndroid):
+     * noubwc turns off Adreno image compression (striped frames), nolrz turns off Turnip's
+     * low-resolution early depth test (black or flickering areas). Both cost a little speed.
+     */
+    public static String turnipDebug(boolean flickerFix) {
+        return "TU_DEBUG=noconform,sysmem" + (flickerFix ? ",noubwc,nolrz" : "");
+    }
+
+    /** No DXVK overlay, esync on, sysmem rendering for Turnip, flicker fix on. */
     public static final String ENV_VARS = "ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact MESA_SHADER_CACHE_DISABLE=false "
-            + "MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=1 TU_DEBUG=noconform,sysmem "
+            + "MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=1 " + turnipDebug(true) + " "
             + "DXVK_HUD=0 MANGOHUD=0";
 
     /** DXVK 2.4.1 with GPL async: shaders compile in the background, so far less stutter. */
