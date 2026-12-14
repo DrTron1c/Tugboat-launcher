@@ -422,10 +422,75 @@ public class TugboatActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Small code patches for the player's own copy of the game (gamepatch/ in the repo). The game is
+     * recognised by its SHA-256, so a different version is left alone; the untouched file is kept
+     * next to it as *.original. glyph_patch: Xbox button icons for the keys the HUD sends.
+     */
+    private void applyGamePatches() {
+        for (String name : new String[]{"glyph_patch.json"}) {
+            try {
+                JSONObject p = new JSONObject(readAsset("tugboat_patches/" + name));
+                File f = new File(gameDir(), p.getString("file"));
+                if (!f.isFile() || f.length() != p.getLong("size")) continue;
+                byte[] data = java.nio.file.Files.readAllBytes(f.toPath());
+                String sha = sha256(data);
+                if (sha.equals(p.getString("patchedSha256"))) continue; // already done
+                if (!sha.equals(p.getString("sha256"))) {
+                    Log.w("Tugboat", name + ": game file differs from the expected version, not patched");
+                    continue;
+                }
+                org.json.JSONArray patches = p.getJSONArray("patches");
+                for (int i = 0; i < patches.length(); i++) {
+                    JSONObject one = patches.getJSONObject(i);
+                    int offset = one.getInt("offset");
+                    String hex = one.getString("new");
+                    for (int k = 0; k < hex.length() / 2; k++) {
+                        data[offset + k] = (byte) Integer.parseInt(hex.substring(2 * k, 2 * k + 2), 16);
+                    }
+                }
+                if (!sha256(data).equals(p.getString("patchedSha256"))) {
+                    Log.w("Tugboat", name + ": patch result unexpected, not written");
+                    continue;
+                }
+                File original = new File(f.getPath() + ".original");
+                if (!original.exists()) java.nio.file.Files.copy(f.toPath(), original.toPath());
+                File tmp = new File(f.getPath() + ".tmp");
+                try (OutputStream out = new FileOutputStream(tmp)) {
+                    out.write(data);
+                }
+                if (!tmp.renameTo(f)) {
+                    java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            catch (Exception e) {
+                Log.e("Tugboat", "game patch " + name, e);
+            }
+        }
+    }
+
+    private String readAsset(String path) throws IOException {
+        try (InputStream in = getAssets().open(path)) {
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            int n;
+            while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+            return new String(buf.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    private static String sha256(byte[] data) throws java.security.NoSuchAlgorithmException {
+        byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(data);
+        StringBuilder sb = new StringBuilder();
+        for (byte x : h) sb.append(String.format("%02x", x & 0xff));
+        return sb.toString();
+    }
+
     private void launchGame() {
         if (!isGameInstalled() || busy) return;
         TugboatSkin.prepare(this);
         installSteamLayer();
+        applyGamePatches();
         writeShortcut();
         Intent intent = new Intent(this, XServerDisplayActivity.class);
         intent.putExtra("container_id", container.id);
