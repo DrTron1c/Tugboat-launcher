@@ -84,6 +84,7 @@ public class TugboatActivity extends AppCompatActivity {
     private Button flickerButton;
     private Button hudButton;
     private Button testButton;
+    private Button logsButton;
     private static final String TEST_SHORTCUT_NAME = "ControllerTest";
     private TextView subtitleView;
     private TugboatUpdater.Release releaseAwaitingPermission;
@@ -305,13 +306,87 @@ public class TugboatActivity extends AppCompatActivity {
                 + "execArgs=" + execArgs + "\n"
                 + (stableMode() ? "box64Preset=STABILITY\n" : "")
                 + (stableMode() ? "graphicsDriverConfig=" + stableDriverConfig() + "\n" : "")
-                + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + "\n"
+                // DXVK writes its log (errors only, small) into the game folder for "Save game logs"
+                + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + " DXVK_LOG_LEVEL=warn DXVK_LOG_PATH=C:/Games/" + TugboatConfig.GAME_FOLDER + "\n"
                 + "disableXinput=0\n"
                 // Wine's controller services on, so the game sees the touch HUD / real controller
                 + "startupSelection=" + Container.STARTUP_SELECTION_NORMAL + "\n"
                 // XInput: the touch HUD and any real controller reach the game as an Xbox controller
                 + "inputType=" + WinHandler.FLAG_INPUT_TYPE_XINPUT + "\n";
         FileUtils.writeString(file, content);
+    }
+
+    /**
+     * Saves the game's logs to Downloads as one zip: Unity's Player.log (errors, crashes, resolution
+     * changes), Unity crash reports, DXVK's logs and the launch settings, so a black screen or crash
+     * can be diagnosed.
+     */
+    private void exportLogs() {
+        if (container == null) return;
+        Toast.makeText(this, "Collecting logs...", Toast.LENGTH_SHORT).show();
+        worker.execute(() -> {
+            String message;
+            try {
+                java.util.List<File> files = new java.util.ArrayList<>();
+                findLogs(new File(container.getRootDir(), ".wine/drive_c/users"), 0, files);
+                File[] inGame = gameDir().listFiles((dir, name) -> name.toLowerCase().endsWith(".log"));
+                if (inGame != null) java.util.Collections.addAll(files, inGame);
+                if (shortcutFile().isFile()) files.add(shortcutFile());
+                if (files.isEmpty()) {
+                    message = "No logs yet: play the game first";
+                }
+                else {
+                    String name = "Tugboat-logs-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.UK)
+                            .format(new java.util.Date()) + ".zip";
+                    android.content.ContentValues values = new android.content.ContentValues();
+                    values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+                    Uri uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) throw new IOException("Downloads not writable");
+                    try (OutputStream os = getContentResolver().openOutputStream(uri);
+                         java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(os)) {
+                        java.util.Set<String> used = new java.util.HashSet<>();
+                        String root = container.getRootDir().getAbsolutePath();
+                        for (File f : files) {
+                            String entry = f.getAbsolutePath().startsWith(root) ? f.getAbsolutePath().substring(root.length() + 1) : f.getName();
+                            if (!used.add(entry)) continue;
+                            zip.putNextEntry(new ZipEntry(entry));
+                            try (InputStream in = new java.io.FileInputStream(f)) {
+                                byte[] buf = new byte[65536];
+                                long left = 20L * 1024 * 1024; // a runaway log is cut at 20 MB
+                                int n;
+                                while (left > 0 && (n = in.read(buf, 0, (int) Math.min(buf.length, left))) > 0) {
+                                    zip.write(buf, 0, n);
+                                    left -= n;
+                                }
+                            }
+                            zip.closeEntry();
+                        }
+                    }
+                    message = "Saved " + name + " to Downloads (" + files.size() + " files)";
+                }
+            }
+            catch (Exception e) {
+                Log.e("Tugboat", "export logs", e);
+                message = "Couldn't save the logs: " + e.getMessage();
+            }
+            final String text = message;
+            runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+        });
+    }
+
+    private static void findLogs(File dir, int depth, java.util.List<File> out) {
+        File[] list = dir.listFiles();
+        if (list == null || depth > 10) return;
+        for (File f : list) {
+            if (f.isDirectory()) {
+                if (!java.nio.file.Files.isSymbolicLink(f.toPath())) findLogs(f, depth + 1, out);
+            }
+            else {
+                String n = f.getName();
+                if (n.equals("Player.log") || n.equals("Player-prev.log") || n.equals("error.log") || n.equals("crash.dmp")) out.add(f);
+            }
+        }
     }
 
     private void launchGame() {
@@ -679,6 +754,7 @@ public class TugboatActivity extends AppCompatActivity {
         flickerButton.setVisibility(play ? View.VISIBLE : View.GONE);
         hudButton.setVisibility(play ? View.VISIBLE : View.GONE);
         testButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        logsButton.setVisibility(play ? View.VISIBLE : View.GONE);
         updateHudButton();
         advancedButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
         updateButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
@@ -759,6 +835,8 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(hudButton);
         testButton = makeButton("Controller test (Windows Game Controllers panel)", 0xFF3B4A5C, v -> launchControllerTest());
         root.addView(testButton);
+        logsButton = makeButton("Save game logs to Downloads", 0xFF3B4A5C, v -> exportLogs());
+        root.addView(logsButton);
         updateButton = makeButton("Check for updates", 0xFF3B4A5C, v -> checkForUpdate(false, null));
         root.addView(updateButton);
         advancedButton = makeButton("Advanced settings", 0xFF3B4A5C, v -> startActivity(new Intent(this, MainActivity.class)));
