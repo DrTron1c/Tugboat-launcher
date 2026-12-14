@@ -1,7 +1,6 @@
 package com.winlator.cmod.tugboat;
 
 import android.app.Activity;
-import android.util.DisplayMetrics;
 
 import com.winlator.cmod.box86_64.Box86_64Preset;
 import com.winlator.cmod.container.Container;
@@ -48,16 +47,13 @@ public final class TugboatConfig {
     }
 
     /** Render height 720, width follows the screen's shape so the game fills it without stretching. */
+    /**
+     * The game is made for 4:3: it draws a 640x480 picture and, when the screen has another shape,
+     * fits it with its own bars. That fitting breaks on screens narrower than 4:3 (the picture ends
+     * up small in a corner), so the game always runs at exactly 4:3 and the app adds any bars.
+     */
     public static int[] renderSize(Activity activity) {
-        DisplayMetrics dm = new DisplayMetrics();
-        activity.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        int longSide = Math.max(dm.widthPixels, dm.heightPixels);
-        int shortSide = Math.max(1, Math.min(dm.widthPixels, dm.heightPixels));
-        int height = 720;
-        int width = Math.round(height * (float) longSide / shortSide);
-        if (width % 2 != 0) width++;
-        width = Math.max(960, Math.min(width, 1920));
-        return new int[]{width, height};
+        return new int[]{960, 720};
     }
 
     public static JSONObject containerData(Activity activity) throws JSONException {

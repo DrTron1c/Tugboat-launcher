@@ -183,14 +183,8 @@ public final class TugboatSkin {
         return physicalController() != null;
     }
 
-    /** Game resolution for a launch: the frame's window shape in Frame style, else the screen's. */
+    /** Game resolution for a launch: always 4:3, the shape the game is made for (see TugboatConfig.renderSize). */
     public static int[] launchRenderSize(android.app.Activity activity) {
-        if (hudStyle(activity) == HUD_FRAME && !hasPhysicalController()) {
-            int height = 720;
-            int width = Math.round(height * FRAME_WINDOW_ASPECT);
-            if (width % 2 != 0) width++;
-            return new int[]{width, height};
-        }
         return TugboatConfig.renderSize(activity);
     }
 
@@ -220,14 +214,9 @@ public final class TugboatSkin {
                 .setTitle("HUD style")
                 .setSingleChoiceItems(HUD_NAMES, mode, (dialog, which) -> {
                     dialog.dismiss();
-                    int before = hudStyle(activity);
                     setHudStyle(activity, which);
                     HudView hud = current;
                     if (hud != null) hud.applyStyle();
-                    if ((before == HUD_FRAME) != (which == HUD_FRAME)) {
-                        Toast.makeText(activity, "Restart the game from the Tugboat screen so the picture fits this HUD style.",
-                                Toast.LENGTH_LONG).show();
-                    }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
