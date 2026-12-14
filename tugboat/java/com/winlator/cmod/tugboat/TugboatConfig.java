@@ -123,7 +123,26 @@ public final class TugboatConfig {
      * up small in a corner), so the game always runs at exactly 4:3 and the app adds any bars.
      */
     public static int[] renderSize(Activity activity) {
-        return new int[]{960, 720};
+        return RESOLUTIONS[resolutionIndex(activity)];
+    }
+
+    /**
+     * Game resolutions, all 4:3. The size the game shows is copied from the GPU to the screen
+     * every frame, and that copy is what slows the game down at larger sizes: at 320x240 it runs
+     * smoothly (found on a Snapdragon 8 Gen 2). The X screen is set to this size too, so the game
+     * can't start larger and its own Resolution option only offers this size or smaller.
+     */
+    public static final int[][] RESOLUTIONS = {{320, 240}, {480, 360}, {640, 480}, {960, 720}};
+    public static final String[] RESOLUTION_NAMES = {
+            "320 x 240: Fastest (smooth 30 fps)",
+            "480 x 360: Balanced",
+            "640 x 480: Sharp (the game's own detail)",
+            "960 x 720: Sharpest (slow)"};
+    public static final String PREF_RESOLUTION = "tugboat_resolution";
+
+    public static int resolutionIndex(android.content.Context context) {
+        int i = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).getInt(PREF_RESOLUTION, 0);
+        return i >= 0 && i < RESOLUTIONS.length ? i : 0;
     }
 
     public static JSONObject containerData(Activity activity) throws JSONException {

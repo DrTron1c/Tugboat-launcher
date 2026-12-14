@@ -85,6 +85,7 @@ public class TugboatActivity extends AppCompatActivity {
     private Button driverButton;
     private Button modeButton;
     private Button engineButton;
+    private Button resolutionButton;
     private Button fpsButton;
     private Container armContainer;
     private Button updateButton;
@@ -250,6 +251,7 @@ public class TugboatActivity extends AppCompatActivity {
         updateFlickerButton();
         updateEngineButton();
         updateFpsButton();
+        updateResolutionButton();
         if (isGameInstalled()) {
             writeShortcut();
             setStatus("Ready. Tap Play to start. In game, tap the gamepad icon in the menu (Back button) to hide or edit the touch controls.", false);
@@ -303,7 +305,7 @@ public class TugboatActivity extends AppCompatActivity {
         if (container == null || busy) return;
         TugboatSkin.prepare(this);
         writeShortcut(container, testShortcutFile(), TEST_SHORTCUT_NAME, "C:\\windows\\system32\\control.exe",
-                "c:/windows/system32", "joy.cpl", "control.exe", TugboatSkin.launchRenderSize(this));
+                "c:/windows/system32", "joy.cpl", "control.exe", new int[]{960, 720});
         Intent intent = new Intent(this, XServerDisplayActivity.class);
         intent.putExtra("container_id", container.id);
         intent.putExtra("shortcut_path", testShortcutFile().getPath());
@@ -1020,6 +1022,26 @@ public class TugboatActivity extends AppCompatActivity {
         }
     }
 
+    private void pickResolution() {
+        new AlertDialog.Builder(this)
+                .setTitle("Game resolution")
+                .setSingleChoiceItems(TugboatConfig.RESOLUTION_NAMES, TugboatConfig.resolutionIndex(this), (dialog, which) -> {
+                    dialog.dismiss();
+                    prefs().edit().putInt(TugboatConfig.PREF_RESOLUTION, which).apply();
+                    if (container != null && isGameInstalled()) writeShortcut();
+                    updateResolutionButton();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void updateResolutionButton() {
+        if (resolutionButton != null) {
+            int[] r = TugboatConfig.RESOLUTIONS[TugboatConfig.resolutionIndex(this)];
+            resolutionButton.setText("Resolution: " + r[0] + " x " + r[1] + " (tap to change)");
+        }
+    }
+
     private void pickHud() {
         new AlertDialog.Builder(this)
                 .setTitle("Touch HUD")
@@ -1088,6 +1110,7 @@ public class TugboatActivity extends AppCompatActivity {
         driverButton.setVisibility(play ? View.VISIBLE : View.GONE);
         modeButton.setVisibility(play ? View.VISIBLE : View.GONE);
         engineButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        resolutionButton.setVisibility(play ? View.VISIBLE : View.GONE);
         fpsButton.setVisibility(play ? View.VISIBLE : View.GONE);
         flickerButton.setVisibility(play ? View.VISIBLE : View.GONE);
         hudButton.setVisibility(play ? View.VISIBLE : View.GONE);
@@ -1165,6 +1188,8 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(zipButton);
         driverButton = makeButton("Graphics", 0xFF3B4A5C, v -> toggleDriver());
         root.addView(driverButton);
+        resolutionButton = makeButton("Resolution", 0xFF3B4A5C, v -> pickResolution());
+        root.addView(resolutionButton);
         engineButton = makeButton("Engine", 0xFF3B4A5C, v -> toggleEngine());
         root.addView(engineButton);
         modeButton = makeButton("Mode", 0xFF3B4A5C, v -> toggleMode());

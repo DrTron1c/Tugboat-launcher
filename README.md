@@ -9,7 +9,7 @@ It contains **no game files**. On first launch it asks you for your own copy of 
 The app is [Winlator Cmod](https://github.com/coffincolors/winlator) (Wine + Box64 + DXVK + Mesa Turnip) with:
 
 - a Tugboat home screen that imports the game and starts it straight away,
-- a Windows container tuned for this game (Unity 6, Direct3D 11): DXVK 2.4.1 GPL-async, Turnip, and a 960x720 picture: the game is made for 4:3 and its own fitting for other shapes breaks on narrow screens,
+- a Windows container tuned for this game (Unity 6, Direct3D 11): DXVK 2.4.1 GPL-async, Turnip, and a 4:3 picture (the game is made for 4:3 and its own fitting for other shapes breaks on narrow screens). A Resolution picker sets the game and X screen size: 320x240 (default, smooth), 480x360, 640x480 or 960x720. Every frame is copied from the GPU to the screen, and at the larger sizes that copy is what holds the frame rate down,
 - a custom touch HUD in four styles, switchable from the home screen or the in-game pull-out menu (*HUD style*):
   - **Frame**: the game plays inside the window of the HUD art; buttons, triggers and the D-pad show pressed art, and the sticks move over their wells,
   - **Standard**: the same art as separate buttons over a full-screen game,
