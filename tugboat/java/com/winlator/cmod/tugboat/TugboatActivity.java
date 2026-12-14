@@ -539,6 +539,7 @@ public class TugboatActivity extends AppCompatActivity {
         installSteamLayer();
         applyGamePatches();
         writeShortcut();
+        if (launchContainer() == armContainer && armContainer != null) writeFexConfig(armContainer);
         Intent intent = new Intent(this, XServerDisplayActivity.class);
         intent.putExtra("container_id", launchContainer().id);
         intent.putExtra("shortcut_path", shortcutFile().getPath());
@@ -948,6 +949,32 @@ public class TugboatActivity extends AppCompatActivity {
                 });
             }
         });
+    }
+
+    /**
+     * FEX settings for the game in the ARM64EC container. Smooth: memory ordering kept only where
+     * Unity's threads need it (TSO on, vector/memcpy TSO off), multi-block translation on, fast x87.
+     * Stable: FEX's safer half-barrier ordering and single-block translation.
+     */
+    private void writeFexConfig(Container arm) {
+        boolean stable = stableMode();
+        try {
+            JSONObject opts = new JSONObject()
+                    .put("Multiblock", stable ? "0" : "1")
+                    .put("TSOEnabled", "1")
+                    .put("VectorTSOEnabled", "0")
+                    .put("MemcpySetTSOEnabled", "0")
+                    .put("HalfBarrierTSOEnabled", stable ? "1" : "0")
+                    .put("X87ReducedPrecision", "1");
+            String json = new JSONObject().put("Config", opts).toString();
+            File dir = new File(arm.getRootDir(), ".fex-emu/AppConfig");
+            if (!dir.isDirectory()) dir.mkdirs();
+            FileUtils.writeString(new File(dir, TugboatConfig.GAME_EXE + ".json"), json);
+            FileUtils.writeString(new File(dir, TugboatConfig.GAME_EXE.toLowerCase() + ".json"), json);
+        }
+        catch (Exception e) {
+            Log.e(TAG, "FEX config", e);
+        }
     }
 
     /** The ARM64EC container uses the main one's game folder and save folder (links, no copies). */
