@@ -105,6 +105,8 @@ android {{
     buildTypes {{
         release {{
             minifyEnabled false
+            // some Cmod drawables are GIFs named .png; release PNG crunching rejects them
+            crunchPngs false
             signingConfig signingConfigs.tugboat
         }}
     }}
