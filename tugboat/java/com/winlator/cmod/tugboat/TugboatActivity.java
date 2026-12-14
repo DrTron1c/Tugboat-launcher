@@ -66,6 +66,10 @@ public class TugboatActivity extends AppCompatActivity {
     private static final String TAG = "Tugboat";
     private static final String PREF_CONTAINER_ID = "tugboat_container_id";
     private static final String PREF_STABLE_MODE = "tugboat_stable_mode";
+    private static final String PREF_ENGINE_ARM = "tugboat_engine_arm64ec";
+    private static final String PREF_ARM_CONTAINER_ID = "tugboat_arm_container_id";
+    private static final String PREF_SHOW_FPS = "tugboat_show_fps";
+    private static final String PREF_PERF_RESET = "tugboat_perf_reset_22";
     private static final String PREF_FLICKER_FIX = "tugboat_flicker_fix";
     private static final int REQ_PICK_FOLDER = 7101;
     private static final int REQ_PICK_ZIP = 7102;
@@ -80,6 +84,9 @@ public class TugboatActivity extends AppCompatActivity {
     private Button zipButton;
     private Button driverButton;
     private Button modeButton;
+    private Button engineButton;
+    private Button fpsButton;
+    private Container armContainer;
     private Button updateButton;
     private Button flickerButton;
     private Button hudButton;
@@ -215,6 +222,15 @@ public class TugboatActivity extends AppCompatActivity {
 
     private void onContainerReady(Container c) {
         container = c;
+        if (!prefs().getBoolean(PREF_PERF_RESET, false)) {
+            // Stable mode was only a guess for the black screen (the cause was Steam saves), and it is slow
+            prefs().edit().putBoolean(PREF_STABLE_MODE, false).putBoolean(PREF_PERF_RESET, true).apply();
+        }
+        int armId = prefs().getInt(PREF_ARM_CONTAINER_ID, 0);
+        if (armId > 0) {
+            Container arm = new ContainerManager(this).getContainerById(armId);
+            if (arm != null) armContainer = arm;
+        }
         refreshState();
         if (isGameInstalled() && autoLaunch) {
             autoLaunch = false;
@@ -226,6 +242,8 @@ public class TugboatActivity extends AppCompatActivity {
         updateDriverButton();
         updateModeButton();
         updateFlickerButton();
+        updateEngineButton();
+        updateFpsButton();
         if (isGameInstalled()) {
             writeShortcut();
             setStatus("Ready. Tap Play to start. In game, tap the gamepad icon in the menu (Back button) to hide or edit the touch controls.", false);
@@ -253,12 +271,17 @@ public class TugboatActivity extends AppCompatActivity {
     }
 
     private File shortcutFile() {
-        return new File(container.getDesktopDir(), TugboatConfig.SHORTCUT_NAME + ".desktop");
+        return new File(launchContainer().getDesktopDir(), TugboatConfig.SHORTCUT_NAME + ".desktop");
+    }
+
+    /** The container the game starts in: the ARM64EC one when that engine is chosen and ready. */
+    private Container launchContainer() {
+        return armEngine() && armContainer != null ? armContainer : container;
     }
 
     private void writeShortcut() {
         int[] size = TugboatSkin.launchRenderSize(this);
-        writeShortcut(shortcutFile(), TugboatConfig.SHORTCUT_NAME,
+        writeShortcut(launchContainer(), shortcutFile(), TugboatConfig.SHORTCUT_NAME,
                 "C:\\Games\\" + TugboatConfig.GAME_FOLDER + "\\" + TugboatConfig.GAME_EXE,
                 "c:/Games/" + TugboatConfig.GAME_FOLDER,
                 TugboatConfig.execArgs(size) + (stableMode() ? " -force-gfx-direct" : ""),
@@ -273,7 +296,7 @@ public class TugboatActivity extends AppCompatActivity {
     private void launchControllerTest() {
         if (container == null || busy) return;
         TugboatSkin.prepare(this);
-        writeShortcut(testShortcutFile(), TEST_SHORTCUT_NAME, "C:\\windows\\system32\\control.exe",
+        writeShortcut(container, testShortcutFile(), TEST_SHORTCUT_NAME, "C:\\windows\\system32\\control.exe",
                 "c:/windows/system32", "joy.cpl", "control.exe", TugboatSkin.launchRenderSize(this));
         Intent intent = new Intent(this, XServerDisplayActivity.class);
         intent.putExtra("container_id", container.id);
@@ -283,8 +306,10 @@ public class TugboatActivity extends AppCompatActivity {
         startActivity(intent);
     }
 
-    private void writeShortcut(File file, String name, String windowsPath, String driveCDir, String execArgs, String wmClass, int[] size) {
-        File desktop = container.getDesktopDir();
+    private void writeShortcut(Container target, File file, String name, String windowsPath, String driveCDir, String execArgs, String wmClass, int[] size) {
+        File desktop = target.getDesktopDir();
+        boolean arm = target == armContainer && armContainer != null;
+        String cores = TugboatConfig.fastCores();
         if (!desktop.isDirectory()) desktop.mkdirs();
 
         String home = getFilesDir().getAbsolutePath() + "/imagefs/home/xuser";
@@ -304,10 +329,16 @@ public class TugboatActivity extends AppCompatActivity {
                 + "controlsProfile=" + TugboatConfig.CONTROLS_PROFILE_ID + "\n"
                 + "screenSize=" + size[0] + "x" + size[1] + "\n"
                 + "execArgs=" + execArgs + "\n"
-                + (stableMode() ? "box64Preset=STABILITY\n" : "")
-                + (stableMode() ? "graphicsDriverConfig=" + stableDriverConfig() + "\n" : "")
-                // DXVK writes its log (GPU features, warnings, errors) into the game folder for "Save game logs"
-                + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + " DXVK_LOG_LEVEL=info DXVK_LOG_PATH=C:/Games/" + TugboatConfig.GAME_FOLDER + "\n"
+                // speed: Box64's fast preset (x86-64 engine), the ARM64EC engine's native DXVK, a steady 30 fps
+                + (arm ? "emulator=FEXCore\nfexcoreVersion=" + com.winlator.cmod.core.DefaultVersion.FEXCORE + "\n"
+                       : "box64Preset=" + (stableMode() ? "STABILITY" : "PERFORMANCE") + "\n")
+                + "dxwrapper=dxvk\n"
+                + "dxwrapperConfig=" + TugboatConfig.dxvkConfig(arm ? TugboatConfig.DXVK_ARM64EC : TugboatConfig.DXVK_X64) + "\n"
+                + "graphicsDriverConfig=" + launchDriverConfig() + "\n"
+                + (cores.isEmpty() ? "" : "cpuList=" + cores + "\n")
+                // DXVK writes warnings and errors into the game folder for "Save game logs"
+                + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + " DXVK_LOG_LEVEL=warn DXVK_LOG_PATH=C:/Games/" + TugboatConfig.GAME_FOLDER
+                + (showFps() ? " DXVK_HUD=fps" : "") + "\n"
                 + "disableXinput=0\n"
                 // Wine's controller services on, so the game sees the touch HUD / real controller
                 + "startupSelection=" + Container.STARTUP_SELECTION_NORMAL + "\n"
@@ -329,6 +360,7 @@ public class TugboatActivity extends AppCompatActivity {
             try {
                 java.util.List<File> files = new java.util.ArrayList<>();
                 findLogs(new File(container.getRootDir(), ".wine/drive_c/users"), 0, files);
+                if (armContainer != null) findLogs(new File(armContainer.getRootDir(), ".wine/drive_c/users"), 0, files);
                 File[] inGame = gameDir().listFiles((dir, name) -> name.toLowerCase().endsWith(".log"));
                 if (inGame != null) java.util.Collections.addAll(files, inGame);
                 if (shortcutFile().isFile()) files.add(shortcutFile());
@@ -488,12 +520,21 @@ public class TugboatActivity extends AppCompatActivity {
 
     private void launchGame() {
         if (!isGameInstalled() || busy) return;
+        if (armEngine() && armContainer == null) {
+            ensureArmContainer(this::startGame);
+            return;
+        }
+        startGame();
+    }
+
+    private void startGame() {
+        if (!isGameInstalled() || busy) return;
         TugboatSkin.prepare(this);
         installSteamLayer();
         applyGamePatches();
         writeShortcut();
         Intent intent = new Intent(this, XServerDisplayActivity.class);
-        intent.putExtra("container_id", container.id);
+        intent.putExtra("container_id", launchContainer().id);
         intent.putExtra("shortcut_path", shortcutFile().getPath());
         intent.putExtra("shortcut_name", TugboatConfig.SHORTCUT_NAME);
         intent.putExtra("disableXinput", "0");
@@ -757,11 +798,150 @@ public class TugboatActivity extends AppCompatActivity {
     }
 
     /** Stable mode also waits for each game frame to finish on the GPU before it is shown. */
-    private String stableDriverConfig() {
+    /** The main container's GPU driver choice, used by both engines; Stable mode adds frame sync. */
+    private String launchDriverConfig() {
         String config = container.getGraphicsDriverConfig();
         if (config == null || config.isEmpty()) config = TugboatConfig.driverConfig(TugboatConfig.DRIVER_TURNIP);
-        if (config.contains("frameSync=")) return config.replaceAll("frameSync=[A-Za-z]+", "frameSync=Always");
-        return config + ";frameSync=Always";
+        String sync = stableMode() ? "Always" : "Normal";
+        if (config.contains("frameSync=")) return config.replaceAll("frameSync=[A-Za-z]+", "frameSync=" + sync);
+        return config + ";frameSync=" + sync;
+    }
+
+    // ---------------------------------------------------------------- engine (x86-64 Box64 / ARM64EC FEX)
+
+    private boolean armEngine() {
+        return prefs().getBoolean(PREF_ENGINE_ARM, true);
+    }
+
+    private void toggleEngine() {
+        prefs().edit().putBoolean(PREF_ENGINE_ARM, !armEngine()).apply();
+        updateEngineButton();
+        Toast.makeText(this, armEngine()
+                ? "ARM64EC engine: Windows and the graphics layer run natively, only the game's code is translated (faster)"
+                : "x86-64 engine: everything translated by Box64 (slower, use it if the ARM64EC engine misbehaves)", Toast.LENGTH_LONG).show();
+    }
+
+    private void updateEngineButton() {
+        if (engineButton != null) {
+            engineButton.setText(armEngine() ? "Engine: ARM64EC + FEX, fast (tap for x86-64)" : "Engine: x86-64 Box64 (tap for ARM64EC, faster)");
+        }
+    }
+
+    private boolean showFps() {
+        return prefs().getBoolean(PREF_SHOW_FPS, false);
+    }
+
+    private void toggleFps() {
+        prefs().edit().putBoolean(PREF_SHOW_FPS, !showFps()).apply();
+        updateFpsButton();
+    }
+
+    private void updateFpsButton() {
+        if (fpsButton != null) fpsButton.setText(showFps() ? "FPS counter: On (tap to hide)" : "FPS counter: Off (tap to show)");
+    }
+
+    /** Finds or creates the ARM64EC container, then shares the game folder and saves with the main one. */
+    private void ensureArmContainer(Runnable then) {
+        if (armContainer != null) {
+            try {
+                linkSharedFiles(armContainer);
+            }
+            catch (IOException e) {
+                Log.e(TAG, "link", e);
+            }
+            then.run();
+            return;
+        }
+        busy = true;
+        setStatus("Setting up the fast (ARM64EC) engine, one moment…", true);
+        worker.execute(() -> {
+            try {
+                ContainerManager manager = new ContainerManager(this);
+                Container found = null;
+                int savedId = prefs().getInt(PREF_ARM_CONTAINER_ID, 0);
+                if (savedId > 0) found = manager.getContainerById(savedId);
+                if (found == null) {
+                    for (Container c : manager.getContainers()) {
+                        if (TugboatConfig.ARM_CONTAINER_NAME.equals(c.getName())) found = c;
+                    }
+                }
+                if (found != null) {
+                    Container ready = found;
+                    linkSharedFiles(ready);
+                    ui.post(() -> {
+                        busy = false;
+                        armContainer = ready;
+                        prefs().edit().putInt(PREF_ARM_CONTAINER_ID, ready.id).apply();
+                        refreshState();
+                        then.run();
+                    });
+                    return;
+                }
+                ContentsManager contents = new ContentsManager(this);
+                contents.syncContents();
+                JSONObject data = TugboatConfig.armContainerData(this);
+                ui.post(() -> manager.createContainerAsync(data, contents, created -> {
+                    if (created == null) {
+                        busy = false;
+                        prefs().edit().putBoolean(PREF_ENGINE_ARM, false).apply();
+                        updateEngineButton();
+                        refreshState();
+                        Toast.makeText(this, "Couldn't set up the ARM64EC engine, using x86-64", Toast.LENGTH_LONG).show();
+                        then.run();
+                        return;
+                    }
+                    worker.execute(() -> {
+                        try {
+                            linkSharedFiles(created);
+                        }
+                        catch (IOException e) {
+                            Log.e(TAG, "link", e);
+                        }
+                        ui.post(() -> {
+                            busy = false;
+                            armContainer = created;
+                            prefs().edit().putInt(PREF_ARM_CONTAINER_ID, created.id).apply();
+                            refreshState();
+                            then.run();
+                        });
+                    });
+                }));
+            }
+            catch (Exception e) {
+                Log.e(TAG, "ARM64EC container", e);
+                ui.post(() -> {
+                    busy = false;
+                    prefs().edit().putBoolean(PREF_ENGINE_ARM, false).apply();
+                    updateEngineButton();
+                    refreshState();
+                    then.run();
+                });
+            }
+        });
+    }
+
+    /** The ARM64EC container uses the main one's game folder and save folder (links, no copies). */
+    private void linkSharedFiles(Container arm) throws IOException {
+        link(new File(arm.getRootDir(), ".wine/drive_c/Games"), gamesDir());
+        File saves = new File(container.getRootDir(), ".wine/drive_c/users/" + ImageFs.USER + "/AppData/Roaming/TugboatSaves");
+        if (!saves.isDirectory()) saves.mkdirs();
+        link(new File(arm.getRootDir(), ".wine/drive_c/users/" + ImageFs.USER + "/AppData/Roaming/TugboatSaves"), saves);
+    }
+
+    private static void link(File at, File target) throws IOException {
+        java.nio.file.Path p = at.toPath();
+        if (java.nio.file.Files.isSymbolicLink(p)) {
+            if (java.nio.file.Files.readSymbolicLink(p).equals(target.toPath())) return;
+            java.nio.file.Files.delete(p);
+        }
+        else if (at.exists()) {
+            String[] inside = at.list();
+            if (at.isDirectory() && (inside == null || inside.length == 0)) at.delete();
+            else if (!at.renameTo(new File(at.getPath() + ".old-" + System.currentTimeMillis()))) throw new IOException("can't move " + at);
+        }
+        File parent = at.getParentFile();
+        if (parent != null && !parent.isDirectory()) parent.mkdirs();
+        java.nio.file.Files.createSymbolicLink(p, target.toPath());
     }
 
     private boolean flickerFix() {
@@ -850,6 +1030,8 @@ public class TugboatActivity extends AppCompatActivity {
         zipButton.setText(play ? "Re-import from .zip" : "Import from .zip");
         driverButton.setVisibility(play ? View.VISIBLE : View.GONE);
         modeButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        engineButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        fpsButton.setVisibility(play ? View.VISIBLE : View.GONE);
         flickerButton.setVisibility(play ? View.VISIBLE : View.GONE);
         hudButton.setVisibility(play ? View.VISIBLE : View.GONE);
         testButton.setVisibility(play ? View.VISIBLE : View.GONE);
@@ -926,8 +1108,12 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(zipButton);
         driverButton = makeButton("Graphics", 0xFF3B4A5C, v -> toggleDriver());
         root.addView(driverButton);
+        engineButton = makeButton("Engine", 0xFF3B4A5C, v -> toggleEngine());
+        root.addView(engineButton);
         modeButton = makeButton("Mode", 0xFF3B4A5C, v -> toggleMode());
         root.addView(modeButton);
+        fpsButton = makeButton("FPS counter", 0xFF3B4A5C, v -> toggleFps());
+        root.addView(fpsButton);
         flickerButton = makeButton("Flicker fix", 0xFF3B4A5C, v -> toggleFlickerFix());
         root.addView(flickerButton);
         hudButton = makeButton("Touch HUD", 0xFF3B4A5C, v -> pickHud());
