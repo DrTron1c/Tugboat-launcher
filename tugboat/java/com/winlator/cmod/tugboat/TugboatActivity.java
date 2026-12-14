@@ -306,8 +306,8 @@ public class TugboatActivity extends AppCompatActivity {
                 + "execArgs=" + execArgs + "\n"
                 + (stableMode() ? "box64Preset=STABILITY\n" : "")
                 + (stableMode() ? "graphicsDriverConfig=" + stableDriverConfig() + "\n" : "")
-                // DXVK writes its log (errors only, small) into the game folder for "Save game logs"
-                + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + " DXVK_LOG_LEVEL=warn DXVK_LOG_PATH=C:/Games/" + TugboatConfig.GAME_FOLDER + "\n"
+                // DXVK writes its log (GPU features, warnings, errors) into the game folder for "Save game logs"
+                + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + " DXVK_LOG_LEVEL=info DXVK_LOG_PATH=C:/Games/" + TugboatConfig.GAME_FOLDER + "\n"
                 + "disableXinput=0\n"
                 // Wine's controller services on, so the game sees the touch HUD / real controller
                 + "startupSelection=" + Container.STARTUP_SELECTION_NORMAL + "\n"
