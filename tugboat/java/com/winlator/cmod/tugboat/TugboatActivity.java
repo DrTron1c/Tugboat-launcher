@@ -83,6 +83,8 @@ public class TugboatActivity extends AppCompatActivity {
     private Button updateButton;
     private Button flickerButton;
     private Button hudButton;
+    private Button testButton;
+    private static final String TEST_SHORTCUT_NAME = "ControllerTest";
     private TextView subtitleView;
     private TugboatUpdater.Release releaseAwaitingPermission;
     private Runnable afterReleaseAwaitingPermission;
@@ -254,28 +256,53 @@ public class TugboatActivity extends AppCompatActivity {
     }
 
     private void writeShortcut() {
+        int[] size = TugboatSkin.launchRenderSize(this);
+        writeShortcut(shortcutFile(), TugboatConfig.SHORTCUT_NAME,
+                "C:\\Games\\" + TugboatConfig.GAME_FOLDER + "\\" + TugboatConfig.GAME_EXE,
+                "c:/Games/" + TugboatConfig.GAME_FOLDER,
+                TugboatConfig.execArgs(size) + (stableMode() ? " -force-gfx-direct" : ""),
+                TugboatConfig.GAME_EXE.toLowerCase(), size);
+    }
+
+    private File testShortcutFile() {
+        return new File(container.getDesktopDir(), TEST_SHORTCUT_NAME + ".desktop");
+    }
+
+    /** Wine's Game Controllers panel, with the touch HUD: shows whether Windows programs see the controller. */
+    private void launchControllerTest() {
+        if (container == null || busy) return;
+        TugboatSkin.prepare(this);
+        writeShortcut(testShortcutFile(), TEST_SHORTCUT_NAME, "C:\\windows\\system32\\control.exe",
+                "c:/windows/system32", "joy.cpl", "control.exe", TugboatSkin.launchRenderSize(this));
+        Intent intent = new Intent(this, XServerDisplayActivity.class);
+        intent.putExtra("container_id", container.id);
+        intent.putExtra("shortcut_path", testShortcutFile().getPath());
+        intent.putExtra("shortcut_name", TEST_SHORTCUT_NAME);
+        intent.putExtra("disableXinput", "0");
+        startActivity(intent);
+    }
+
+    private void writeShortcut(File file, String name, String windowsPath, String driveCDir, String execArgs, String wmClass, int[] size) {
         File desktop = container.getDesktopDir();
         if (!desktop.isDirectory()) desktop.mkdirs();
 
         String home = getFilesDir().getAbsolutePath() + "/imagefs/home/xuser";
         String winePrefix = home + "/.wine/dosdevices/z:" + home + "/.wine";
-        String windowsPath = "C:\\Games\\" + TugboatConfig.GAME_FOLDER + "\\" + TugboatConfig.GAME_EXE;
         String escapedPath = windowsPath.replace("\\", "\\\\\\\\");
-        String workingDir = home + "/.wine/dosdevices/c:/Games/" + TugboatConfig.GAME_FOLDER;
+        String workingDir = home + "/.wine/dosdevices/" + driveCDir;
 
-        int[] size = TugboatSkin.launchRenderSize(this);
         String content = "[Desktop Entry]\n"
-                + "Name=" + TugboatConfig.SHORTCUT_NAME + "\n"
+                + "Name=" + name + "\n"
                 + "Exec=env WINEPREFIX=\"" + winePrefix + "\" wine " + escapedPath + "\n"
                 + "Type=Application\n"
                 + "StartupNotify=true\n"
                 + "Path=" + workingDir + "\n"
                 + "Icon=\n"
-                + "StartupWMClass=" + TugboatConfig.GAME_EXE.toLowerCase() + "\n\n"
+                + "StartupWMClass=" + wmClass + "\n\n"
                 + "[Extra Data]\n"
                 + "controlsProfile=" + TugboatConfig.CONTROLS_PROFILE_ID + "\n"
                 + "screenSize=" + size[0] + "x" + size[1] + "\n"
-                + "execArgs=" + TugboatConfig.execArgs(size) + (stableMode() ? " -force-gfx-direct" : "") + "\n"
+                + "execArgs=" + execArgs + "\n"
                 + (stableMode() ? "box64Preset=STABILITY\n" : "")
                 + (stableMode() ? "graphicsDriverConfig=" + stableDriverConfig() + "\n" : "")
                 + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + "\n"
@@ -284,7 +311,7 @@ public class TugboatActivity extends AppCompatActivity {
                 + "startupSelection=" + Container.STARTUP_SELECTION_NORMAL + "\n"
                 // XInput: the touch HUD and any real controller reach the game as an Xbox controller
                 + "inputType=" + WinHandler.FLAG_INPUT_TYPE_XINPUT + "\n";
-        FileUtils.writeString(shortcutFile(), content);
+        FileUtils.writeString(file, content);
     }
 
     private void launchGame() {
@@ -651,6 +678,7 @@ public class TugboatActivity extends AppCompatActivity {
         modeButton.setVisibility(play ? View.VISIBLE : View.GONE);
         flickerButton.setVisibility(play ? View.VISIBLE : View.GONE);
         hudButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        testButton.setVisibility(play ? View.VISIBLE : View.GONE);
         updateHudButton();
         advancedButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
         updateButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
@@ -729,6 +757,8 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(flickerButton);
         hudButton = makeButton("Touch HUD", 0xFF3B4A5C, v -> pickHud());
         root.addView(hudButton);
+        testButton = makeButton("Controller test (Windows Game Controllers panel)", 0xFF3B4A5C, v -> launchControllerTest());
+        root.addView(testButton);
         updateButton = makeButton("Check for updates", 0xFF3B4A5C, v -> checkForUpdate(false, null));
         root.addView(updateButton);
         advancedButton = makeButton("Advanced settings", 0xFF3B4A5C, v -> startActivity(new Intent(this, MainActivity.class)));
