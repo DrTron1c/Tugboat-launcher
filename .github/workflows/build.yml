@@ -46,6 +46,8 @@ jobs:
           fetch_at cmod "$CMOD_REPO" "$CMOD_SHA"
           fetch_at cmod/app/src/main/cpp/OpenXR-SDK KhronosGroup/OpenXR-SDK "$OPENXR_SHA"
           fetch_at cmod/app/src/main/cpp/sdl2 libsdl-org/SDL "$SDL_REF"
+          # SDL ships a sample Android project with its own Gradle wrapper; it is not used here
+          rm -rf cmod/app/src/main/cpp/sdl2/android-project
 
       - name: Add system image from the Cmod release APK
         run: |
