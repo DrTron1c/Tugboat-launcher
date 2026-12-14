@@ -54,6 +54,9 @@ copy_tree(os.path.join(ROOT, "res"), os.path.join(main, "res"))
 manifest_path = os.path.join(main, "AndroidManifest.xml")
 manifest = read(manifest_path)
 manifest = must_sub(r'android:label="[^"]*"', 'android:label="Tugboat"', manifest, "app label", count=1)
+# in-app updates install the new APK over this one
+if "android.permission.REQUEST_INSTALL_PACKAGES" not in manifest:
+    manifest = must_sub(r"(\s*<application)", r'\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\1', manifest, "install permission", count=1)
 manifest = must_sub(
     r'(android:name="com\.winlator\.cmod\.MainActivity".*?)<intent-filter>\s*<action android:name="android\.intent\.action\.MAIN"\s*/>\s*'
     r'<category android:name="android\.intent\.category\.LAUNCHER"\s*/>\s*</intent-filter>',

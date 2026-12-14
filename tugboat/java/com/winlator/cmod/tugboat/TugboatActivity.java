@@ -1,16 +1,22 @@
 package com.winlator.cmod.tugboat;
 
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.provider.Settings;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -24,6 +30,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.preference.PreferenceManager;
 
@@ -71,6 +78,34 @@ public class TugboatActivity extends AppCompatActivity {
     private Button zipButton;
     private Button driverButton;
     private Button modeButton;
+    private Button updateButton;
+    private TextView subtitleView;
+    private TugboatUpdater.Release releaseAwaitingPermission;
+    private Runnable afterReleaseAwaitingPermission;
+
+    private final BroadcastReceiver installReceiver = new BroadcastReceiver() {
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onReceive(Context context, Intent intent) {
+            int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(confirm);
+                }
+            }
+            else if (status != PackageInstaller.STATUS_SUCCESS) {
+                String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                busy = false;
+                if (container != null) refreshState();
+                else showButtons(false, false, true);
+                setStatus(status == PackageInstaller.STATUS_FAILURE_ABORTED
+                        ? "Update cancelled."
+                        : "Update failed" + (message != null ? ": " + message : "."), false);
+            }
+        }
+    };
     private Button advancedButton;
 
     private Container container;
@@ -82,6 +117,9 @@ public class TugboatActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         autoLaunch = savedInstanceState == null;
+        IntentFilter filter = new IntentFilter(TugboatUpdater.ACTION_INSTALL_STATUS);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(installReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(installReceiver, filter);
         buildUi();
         ensureSystemFiles();
     }
@@ -89,6 +127,13 @@ public class TugboatActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (releaseAwaitingPermission != null && TugboatUpdater.canInstall(this)) {
+            TugboatUpdater.Release release = releaseAwaitingPermission;
+            releaseAwaitingPermission = null;
+            afterReleaseAwaitingPermission = null;
+            startUpdate(release, null);
+            return;
+        }
         if (container != null && !busy) refreshState();
     }
 
@@ -166,7 +211,7 @@ public class TugboatActivity extends AppCompatActivity {
         refreshState();
         if (isGameInstalled() && autoLaunch) {
             autoLaunch = false;
-            ui.postDelayed(this::launchGame, 400);
+            checkForUpdate(true, this::launchGame);
         }
     }
 
@@ -383,6 +428,103 @@ public class TugboatActivity extends AppCompatActivity {
         }
     }
 
+    // ---------------------------------------------------------------- in-app updates
+
+    /**
+     * Looks for a newer build. At launch (quick) it waits briefly, then plays if there's nothing new
+     * or the network is slow; from the button it reports the result either way.
+     */
+    private void checkForUpdate(boolean atLaunch, @Nullable Runnable otherwise) {
+        if (busy) return;
+        busy = true;
+        showButtons(false, false, false);
+        setStatus("Checking for updates…", true);
+        worker.execute(() -> {
+            TugboatUpdater.Release release = TugboatUpdater.fetchLatest(atLaunch ? 2500 : 10000);
+            int installed = TugboatUpdater.installedBuild(this);
+            ui.post(() -> {
+                busy = false;
+                if (container != null) refreshState();
+                else showButtons(false, false, true);
+                if (release != null && release.build > installed) {
+                    showUpdateDialog(release, installed, otherwise);
+                }
+                else {
+                    if (!atLaunch) {
+                        Toast.makeText(this, release == null
+                                ? "Couldn't reach GitHub. Check your connection."
+                                : "You're on the latest build (" + installed + ").", Toast.LENGTH_SHORT).show();
+                    }
+                    if (otherwise != null) otherwise.run();
+                }
+            });
+        });
+    }
+
+    private void showUpdateDialog(TugboatUpdater.Release release, int installed, @Nullable Runnable later) {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Update available")
+                .setMessage("Build " + release.build + " is ready (you have build " + installed + ").\n\n"
+                        + "Download: " + release.sizeText() + ". Your imported game and settings are kept.")
+                .setCancelable(false)
+                .setPositiveButton("Update now", (d, w) -> startUpdate(release, later))
+                .setNegativeButton(later != null && isGameInstalled() ? "Play now" : "Not now", (d, w) -> {
+                    if (later != null) later.run();
+                })
+                .show();
+    }
+
+    private void startUpdate(TugboatUpdater.Release release, @Nullable Runnable later) {
+        if (!TugboatUpdater.canInstall(this)) {
+            releaseAwaitingPermission = release;
+            afterReleaseAwaitingPermission = later;
+            new AlertDialog.Builder(this)
+                    .setTitle("Allow updates")
+                    .setMessage("To install updates, allow Tugboat to install apps. Turn on \"Allow from this source\" on the next screen, then come back.")
+                    .setPositiveButton("Open settings", (d, w) -> {
+                        Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                        try {
+                            startActivity(intent);
+                        }
+                        catch (Exception e) {
+                            startActivity(new Intent(Settings.ACTION_SETTINGS));
+                        }
+                    })
+                    .setNegativeButton("Cancel", (d, w) -> {
+                        releaseAwaitingPermission = null;
+                        Runnable next = afterReleaseAwaitingPermission;
+                        afterReleaseAwaitingPermission = null;
+                        if (next != null) next.run();
+                    })
+                    .show();
+            return;
+        }
+
+        busy = true;
+        showButtons(false, false, false);
+        setStatus("Downloading build " + release.build + "…", true);
+        worker.execute(() -> {
+            try {
+                TugboatUpdater.downloadAndInstall(this, release, (done, total) -> {
+                    final String text = total > 0
+                            ? "Downloading build " + release.build + "… " + (done * 100 / total) + "% (" + done / 1_000_000L + " of " + total / 1_000_000L + " MB)"
+                            : "Downloading build " + release.build + "… " + done / 1_000_000L + " MB";
+                    ui.post(() -> setStatus(text, true));
+                });
+                ui.post(() -> setStatus("Installing the update. Confirm on the next screen; Tugboat restarts when it's done.", true));
+            }
+            catch (Exception e) {
+                ui.post(() -> {
+                    busy = false;
+                    if (container != null) refreshState();
+                    else showButtons(false, false, true);
+                    setStatus("Update failed: " + e.getMessage() + ". Tap Check for updates to try again.", false);
+                });
+            }
+        });
+    }
+
     // ---------------------------------------------------------------- graphics driver toggle
 
     private boolean usingTurnip() {
@@ -455,6 +597,7 @@ public class TugboatActivity extends AppCompatActivity {
         driverButton.setVisibility(play ? View.VISIBLE : View.GONE);
         modeButton.setVisibility(play ? View.VISIBLE : View.GONE);
         advancedButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
+        updateButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
     }
 
     private Button makeButton(String text, int color, View.OnClickListener listener) {
@@ -490,7 +633,8 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Android launcher");
+        subtitleView = subtitle;
+        subtitle.setText("Android launcher · build " + TugboatUpdater.installedBuild(this));
         subtitle.setTextColor(0xFF9FC6E8);
         subtitle.setTextSize(14);
         subtitle.setGravity(Gravity.CENTER);
@@ -525,6 +669,8 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(driverButton);
         modeButton = makeButton("Mode", 0xFF3B4A5C, v -> toggleMode());
         root.addView(modeButton);
+        updateButton = makeButton("Check for updates", 0xFF3B4A5C, v -> checkForUpdate(false, null));
+        root.addView(updateButton);
         advancedButton = makeButton("Advanced settings", 0xFF3B4A5C, v -> startActivity(new Intent(this, MainActivity.class)));
         root.addView(advancedButton);
 
@@ -540,6 +686,10 @@ public class TugboatActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        try {
+            unregisterReceiver(installReceiver);
+        }
+        catch (IllegalArgumentException ignored) {}
         worker.shutdown();
     }
 }
