@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Turn a Winlator Cmod source tree into the Tugboat launcher.
+
+Usage: apply.py <cmod-source-dir> <build-number>
+Every change fails loudly if the upstream file no longer looks as expected.
+"""
+import os
+import re
+import shutil
+import sys
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(ROOT)
+cmod = os.path.abspath(sys.argv[1])
+build = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+app = os.path.join(cmod, "app")
+main = os.path.join(app, "src", "main")
+
+
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def must_sub(pattern, repl, text, what, count=0, flags=0):
+    new, n = re.subn(pattern, repl, text, count=count, flags=flags)
+    if n == 0:
+        sys.exit(f"apply.py: couldn't patch {what}")
+    return new
+
+
+def copy_tree(src, dst):
+    for base, _, files in os.walk(src):
+        rel = os.path.relpath(base, src)
+        os.makedirs(os.path.join(dst, rel), exist_ok=True)
+        for name in files:
+            shutil.copy2(os.path.join(base, name), os.path.join(dst, rel, name))
+
+
+# 1. Our code, assets and resources
+copy_tree(os.path.join(ROOT, "java"), os.path.join(main, "java"))
+copy_tree(os.path.join(ROOT, "assets"), os.path.join(main, "assets"))
+copy_tree(os.path.join(ROOT, "res"), os.path.join(main, "res"))
+
+# 2. Manifest: Tugboat home screen is the launcher entry, app is called Tugboat
+manifest_path = os.path.join(main, "AndroidManifest.xml")
+manifest = read(manifest_path)
+manifest = must_sub(r'android:label="[^"]*"', 'android:label="Tugboat"', manifest, "app label", count=1)
+manifest = must_sub(
+    r'(android:name="com\.winlator\.cmod\.MainActivity".*?)<intent-filter>\s*<action android:name="android\.intent\.action\.MAIN"\s*/>\s*'
+    r'<category android:name="android\.intent\.category\.LAUNCHER"\s*/>\s*</intent-filter>',
+    r"\1", manifest, "MainActivity launcher filter", count=1, flags=re.S)
+tugboat_activity = """
+        <activity
+            android:name="com.winlator.cmod.tugboat.TugboatActivity"
+            android:theme="@style/AppTheme.Dark"
+            android:screenOrientation="sensorLandscape"
+            android:exported="true"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+"""
+manifest = must_sub(r"(<application[^>]*>)", lambda m: m.group(1) + "\n" + tugboat_activity, manifest, "application tag", count=1)
+write(manifest_path, manifest)
+
+# 3. App name string
+strings_path = os.path.join(main, "res", "values", "strings.xml")
+strings = read(strings_path)
+strings = must_sub(r'<string name="app_name">[^<]*</string>', '<string name="app_name">Tugboat</string>', strings, "app_name", count=1)
+write(strings_path, strings)
+
+# 4. Let the Tugboat screen run the system-file installer (it was tied to MainActivity)
+installer_path = os.path.join(main, "java", "com", "winlator", "cmod", "xenvironment", "ImageFsInstaller.java")
+installer = read(installer_path)
+installer = must_sub(r"final MainActivity activity", "final androidx.appcompat.app.AppCompatActivity activity", installer, "ImageFsInstaller signatures")
+write(installer_path, installer)
+
+# 5. Version and signing
+gradle_path = os.path.join(app, "build.gradle")
+gradle = read(gradle_path)
+gradle = must_sub(r"versionCode\s+\d+", f"versionCode {100 + build}", gradle, "versionCode", count=1)
+gradle = must_sub(r'versionName\s+"[^"]*"', f'versionName "Tugboat-1.0.{build}"', gradle, "versionName", count=1)
+keystore = os.environ.get("TUGBOAT_KEYSTORE", os.path.join(REPO, "signing", "tugboat.jks"))
+store_pass = os.environ.get("TUGBOAT_KEYSTORE_PASSWORD", "tugboat-launcher")
+gradle += f"""
+
+// --- Tugboat launcher signing ---
+android {{
+    signingConfigs {{
+        tugboat {{
+            storeFile file("{keystore}")
+            storePassword "{store_pass}"
+            keyAlias "tugboat"
+            keyPassword "{store_pass}"
+        }}
+    }}
+    buildTypes {{
+        release {{
+            minifyEnabled false
+            signingConfig signingConfigs.tugboat
+        }}
+    }}
+}}
+"""
+write(gradle_path, gradle)
+
+print("Tugboat changes applied, build", build)

@@ -1,0 +1,121 @@
+name: Build Tugboat APK
+
+# Builds the Tugboat launcher: Winlator Cmod (Wine + Box64 + DXVK + Turnip) with a Tugboat
+# home screen, game import, tuned container and touch gamepad. No game files are in this repo;
+# the app asks for your own copy on first launch.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+env:
+  CMOD_REPO: coffincolors/winlator
+  CMOD_SHA: 49bfb90fce932107cf6a7c1af62f910e7a1a2bfd
+  OPENXR_SHA: 977f6675bc0057d5a54ed290cb5c71c699b1c0ab
+  SDL_SHA: 41d83265115ad2e8c686ff29240648a471c85fde
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: launcher
+
+      - name: Fetch Winlator Cmod source
+        run: |
+          set -euxo pipefail
+          fetch_at() { # dir repo sha
+            rm -rf "$1"; git init -q "$1"
+            git -C "$1" remote add origin "https://github.com/$2"
+            git -C "$1" fetch -q --depth 1 origin "$3"
+            git -C "$1" checkout -q FETCH_HEAD
+          }
+          fetch_at cmod "$CMOD_REPO" "$CMOD_SHA"
+          fetch_at cmod/app/src/main/cpp/OpenXR-SDK KhronosGroup/OpenXR-SDK "$OPENXR_SHA"
+          fetch_at cmod/app/src/main/cpp/sdl2 libsdl-org/SDL "$SDL_SHA"
+
+      - name: Add system image from the Cmod release APK
+        run: |
+          set -euxo pipefail
+          mkdir -p rel && cd rel
+          gh release download -R "$CMOD_REPO" --pattern '*.apk'
+          ls -la
+          APK=""
+          for a in *.apk; do
+            if unzip -l "$a" | grep -q 'assets/imagefs.txz'; then APK="$a"; break; fi
+          done
+          test -n "$APK"
+          echo "Using $APK"
+          unzip -q "$APK" 'assets/*' -d x
+          cd x/assets
+          for f in *; do
+            [ -e "$GITHUB_WORKSPACE/cmod/app/src/main/assets/$f" ] || cp -r "$f" "$GITHUB_WORKSPACE/cmod/app/src/main/assets/"
+          done
+          ls -la "$GITHUB_WORKSPACE/cmod/app/src/main/assets"
+
+      - name: Apply Tugboat changes
+        run: python3 launcher/tugboat/apply.py cmod "$GITHUB_RUN_NUMBER"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK packages
+        run: |
+          set -eo pipefail
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK
+        run: |
+          set -o pipefail
+          cd cmod
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee "$GITHUB_WORKSPACE/gradle.log"
+
+      - name: Publish APK
+        run: |
+          set -euxo pipefail
+          APK=$(ls cmod/app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" Tugboat.apk
+          ls -la Tugboat.apk
+          gh release delete latest -y --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create latest Tugboat.apk -R "$GITHUB_REPOSITORY" \
+            --title "Tugboat launcher (build $GITHUB_RUN_NUMBER)" \
+            --notes "Install Tugboat.apk, open it, and import your own copy of Tugboat's Boneventure (Windows/Steam) when asked. Built from commit $GITHUB_SHA." \
+            --latest
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: Tugboat-apk
+          path: Tugboat.apk
+
+      - name: Save build log
+        if: always()
+        run: |
+          set -x
+          mkdir -p logs && cd logs
+          tail -c 400000 "$GITHUB_WORKSPACE/gradle.log" > gradle-tail.log 2>/dev/null || echo "no gradle log" > gradle-tail.log
+          grep -n -E "error:|ERROR|FAILED|What went wrong|Exception" "$GITHUB_WORKSPACE/gradle.log" | head -300 > errors.log 2>/dev/null || true
+          echo "run $GITHUB_RUN_ID  status ${{ job.status }}" > status.txt
+          git init -q && git checkout -q -b ci-logs
+          git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "Build log, run $GITHUB_RUN_ID"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-logs

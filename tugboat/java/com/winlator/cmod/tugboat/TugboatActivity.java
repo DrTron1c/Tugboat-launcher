@@ -1,0 +1,511 @@
+package com.winlator.cmod.tugboat;
+
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.DocumentsContract;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.preference.PreferenceManager;
+
+import com.winlator.cmod.MainActivity;
+import com.winlator.cmod.XServerDisplayActivity;
+import com.winlator.cmod.container.Container;
+import com.winlator.cmod.container.ContainerManager;
+import com.winlator.cmod.contents.ContentsManager;
+import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.xenvironment.ImageFs;
+import com.winlator.cmod.xenvironment.ImageFsInstaller;
+
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * Home screen of the Tugboat app. First launch: installs the Windows system files, creates a
+ * container tuned for the game, then asks for the user's own copy of the game (folder or zip).
+ * After that, opening the app starts the game straight away with the touch gamepad showing.
+ */
+public class TugboatActivity extends AppCompatActivity {
+    private static final String TAG = "Tugboat";
+    private static final String PREF_CONTAINER_ID = "tugboat_container_id";
+    private static final int REQ_PICK_FOLDER = 7101;
+    private static final int REQ_PICK_ZIP = 7102;
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+
+    private TextView statusView;
+    private ProgressBar progressBar;
+    private Button playButton;
+    private Button folderButton;
+    private Button zipButton;
+    private Button driverButton;
+    private Button advancedButton;
+
+    private Container container;
+    private boolean autoLaunch;
+    private boolean busy;
+
+    @Override
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        autoLaunch = savedInstanceState == null;
+        buildUi();
+        ensureSystemFiles();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (container != null && !busy) refreshState();
+    }
+
+    // ---------------------------------------------------------------- setup steps
+
+    private void ensureSystemFiles() {
+        ImageFs imageFs = ImageFs.find(this);
+        if (!imageFs.isValid() || imageFs.getVersion() < ImageFsInstaller.LATEST_VERSION) {
+            busy = true;
+            setStatus("Installing the Windows system files. This only happens once and takes a minute or two.", true);
+            ImageFsInstaller.installFromAssets(this, () -> {
+                busy = false;
+                ensureContainer();
+            });
+        }
+        else ensureContainer();
+    }
+
+    private void ensureContainer() {
+        busy = true;
+        setStatus("Preparing the game container…", true);
+        worker.execute(() -> {
+            try {
+                ContainerManager manager = new ContainerManager(this);
+                Container existing = findContainer(manager);
+                if (existing != null) {
+                    ui.post(() -> {
+                        busy = false;
+                        onContainerReady(existing);
+                    });
+                    return;
+                }
+                ContentsManager contents = new ContentsManager(this);
+                contents.syncContents();
+                JSONObject data = TugboatConfig.containerData(this);
+                ui.post(() -> manager.createContainerAsync(data, contents, created -> {
+                    busy = false;
+                    if (created == null) {
+                        setStatus("Couldn't create the game container. Open Advanced settings → Containers and try creating one, then reopen the app.", false);
+                        showButtons(false, false, true);
+                        return;
+                    }
+                    prefs().edit().putInt(PREF_CONTAINER_ID, created.id).apply();
+                    onContainerReady(created);
+                }));
+            }
+            catch (Exception e) {
+                Log.e(TAG, "Container setup failed", e);
+                ui.post(() -> {
+                    busy = false;
+                    setStatus("Setup failed: " + e.getMessage(), false);
+                    showButtons(false, false, true);
+                });
+            }
+        });
+    }
+
+    private Container findContainer(ContainerManager manager) {
+        int savedId = prefs().getInt(PREF_CONTAINER_ID, 0);
+        if (savedId > 0) {
+            Container byId = manager.getContainerById(savedId);
+            if (byId != null) return byId;
+        }
+        for (Container c : manager.getContainers()) {
+            if (TugboatConfig.CONTAINER_NAME.equals(c.getName())) {
+                prefs().edit().putInt(PREF_CONTAINER_ID, c.id).apply();
+                return c;
+            }
+        }
+        return null;
+    }
+
+    private void onContainerReady(Container c) {
+        container = c;
+        refreshState();
+        if (isGameInstalled() && autoLaunch) {
+            autoLaunch = false;
+            ui.postDelayed(this::launchGame, 400);
+        }
+    }
+
+    private void refreshState() {
+        updateDriverButton();
+        if (isGameInstalled()) {
+            writeShortcut();
+            setStatus("Ready. Tap Play to start. In game, tap the gamepad icon in the menu (Back button) to hide or edit the touch controls.", false);
+            showButtons(true, true, true);
+        }
+        else {
+            setStatus("Import your own copy of Tugboat's Boneventure (the Windows Steam version).\n\n"
+                    + "Pick the game folder (the one containing Tugboat64.exe), or a .zip of that folder.", false);
+            showButtons(false, true, true);
+        }
+    }
+
+    // ---------------------------------------------------------------- game files
+
+    private File gamesDir() {
+        return new File(container.getRootDir(), ".wine/drive_c/Games");
+    }
+
+    private File gameDir() {
+        return new File(gamesDir(), TugboatConfig.GAME_FOLDER);
+    }
+
+    private boolean isGameInstalled() {
+        return container != null && new File(gameDir(), TugboatConfig.GAME_EXE).isFile();
+    }
+
+    private File shortcutFile() {
+        return new File(container.getDesktopDir(), TugboatConfig.SHORTCUT_NAME + ".desktop");
+    }
+
+    private void writeShortcut() {
+        File desktop = container.getDesktopDir();
+        if (!desktop.isDirectory()) desktop.mkdirs();
+
+        String home = getFilesDir().getAbsolutePath() + "/imagefs/home/xuser";
+        String winePrefix = home + "/.wine/dosdevices/z:" + home + "/.wine";
+        String windowsPath = "C:\\Games\\" + TugboatConfig.GAME_FOLDER + "\\" + TugboatConfig.GAME_EXE;
+        String escapedPath = windowsPath.replace("\\", "\\\\\\\\");
+        String workingDir = home + "/.wine/dosdevices/c:/Games/" + TugboatConfig.GAME_FOLDER;
+
+        String content = "[Desktop Entry]\n"
+                + "Name=" + TugboatConfig.SHORTCUT_NAME + "\n"
+                + "Exec=env WINEPREFIX=\"" + winePrefix + "\" wine " + escapedPath + "\n"
+                + "Type=Application\n"
+                + "StartupNotify=true\n"
+                + "Path=" + workingDir + "\n"
+                + "Icon=\n"
+                + "StartupWMClass=" + TugboatConfig.GAME_EXE.toLowerCase() + "\n\n"
+                + "[Extra Data]\n"
+                + "controlsProfile=" + TugboatConfig.CONTROLS_PROFILE_ID + "\n"
+                + "execArgs=" + TugboatConfig.execArgs(this) + "\n"
+                + "disableXinput=0\n";
+        FileUtils.writeString(shortcutFile(), content);
+    }
+
+    private void launchGame() {
+        if (!isGameInstalled() || busy) return;
+        writeShortcut();
+        Intent intent = new Intent(this, XServerDisplayActivity.class);
+        intent.putExtra("container_id", container.id);
+        intent.putExtra("shortcut_path", shortcutFile().getPath());
+        intent.putExtra("shortcut_name", TugboatConfig.SHORTCUT_NAME);
+        intent.putExtra("disableXinput", "0");
+        startActivity(intent);
+    }
+
+    private void pickFolder() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        startActivityForResult(intent, REQ_PICK_FOLDER);
+    }
+
+    private void pickZip() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
+        startActivityForResult(intent, REQ_PICK_ZIP);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null || container == null) return;
+        final Uri uri = data.getData();
+        final boolean isZip = requestCode == REQ_PICK_ZIP;
+        if (requestCode != REQ_PICK_FOLDER && !isZip) return;
+
+        busy = true;
+        showButtons(false, false, false);
+        setStatus("Copying game files…", true);
+        worker.execute(() -> {
+            File staging = new File(gamesDir(), "_import");
+            try {
+                FileUtils.delete(staging);
+                if (!staging.mkdirs() && !staging.isDirectory()) throw new IOException("Can't write to the container");
+                long[] copied = {0, 0};
+                if (isZip) extractZip(uri, staging, copied);
+                else copyTree(uri, DocumentsContract.getTreeDocumentId(uri), staging, copied);
+
+                File found = findGameRoot(staging, 0);
+                if (found == null) throw new IOException(TugboatConfig.GAME_EXE + " wasn't found in what you picked");
+
+                File target = gameDir();
+                FileUtils.delete(target);
+                if (!found.renameTo(target)) throw new IOException("Couldn't move the game into place");
+                FileUtils.delete(staging);
+
+                ui.post(() -> {
+                    busy = false;
+                    Toast.makeText(this, "Game imported", Toast.LENGTH_SHORT).show();
+                    refreshState();
+                    launchGame();
+                });
+            }
+            catch (Exception e) {
+                Log.e(TAG, "Import failed", e);
+                FileUtils.delete(staging);
+                ui.post(() -> {
+                    busy = false;
+                    refreshState();
+                    setStatus("Import failed: " + e.getMessage() + "\n\nPick the folder that contains " + TugboatConfig.GAME_EXE + ", or a zip of it.", false);
+                });
+            }
+        });
+    }
+
+    private File findGameRoot(File dir, int depth) {
+        if (new File(dir, TugboatConfig.GAME_EXE).isFile()) return dir;
+        if (depth >= 3) return null;
+        File[] children = dir.listFiles();
+        if (children == null) return null;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                File found = findGameRoot(child, depth + 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private void copyTree(Uri treeUri, String docId, File dest, long[] copied) throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId);
+        String[] columns = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+        };
+        try (Cursor cursor = getContentResolver().query(children, columns, null, null, null)) {
+            if (cursor == null) return;
+            while (cursor.moveToNext()) {
+                String childId = cursor.getString(0);
+                String name = cursor.getString(1);
+                String mime = cursor.getString(2);
+                if (name == null || name.contains("/") || name.equals("..") || name.equals(".")) continue;
+                File out = new File(dest, name);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    out.mkdirs();
+                    copyTree(treeUri, childId, out, copied);
+                }
+                else {
+                    Uri childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId);
+                    try (InputStream in = getContentResolver().openInputStream(childUri);
+                         OutputStream os = new FileOutputStream(out)) {
+                        if (in == null) throw new IOException("Can't read " + name);
+                        pump(in, os, copied);
+                    }
+                }
+            }
+        }
+    }
+
+    private void extractZip(Uri uri, File dest, long[] copied) throws IOException {
+        String destRoot = dest.getCanonicalPath() + File.separator;
+        try (InputStream raw = getContentResolver().openInputStream(uri)) {
+            if (raw == null) throw new IOException("Can't open the zip");
+            ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw, 1 << 16));
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                String name = entry.getName().replace('\\', '/');
+                File out = new File(dest, name);
+                if (!out.getCanonicalPath().startsWith(destRoot)) continue;
+                if (entry.isDirectory()) {
+                    out.mkdirs();
+                    continue;
+                }
+                File parent = out.getParentFile();
+                if (parent != null) parent.mkdirs();
+                try (OutputStream os = new FileOutputStream(out)) {
+                    pump(zip, os, copied);
+                }
+            }
+        }
+    }
+
+    private void pump(InputStream in, OutputStream out, long[] copied) throws IOException {
+        byte[] buffer = new byte[1 << 16];
+        int n;
+        while ((n = in.read(buffer)) > 0) {
+            out.write(buffer, 0, n);
+            copied[0] += n;
+            if (copied[0] - copied[1] > 8_000_000L) {
+                copied[1] = copied[0];
+                final long mb = copied[0] / 1_000_000L;
+                ui.post(() -> setStatus("Copying game files… " + mb + " MB", true));
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- graphics driver toggle
+
+    private boolean usingTurnip() {
+        return container != null && container.getGraphicsDriverConfig() != null
+                && container.getGraphicsDriverConfig().contains(TugboatConfig.DRIVER_TURNIP);
+    }
+
+    private void toggleDriver() {
+        if (container == null) return;
+        String next = usingTurnip() ? TugboatConfig.DRIVER_SYSTEM : TugboatConfig.DRIVER_TURNIP;
+        container.setGraphicsDriverConfig(TugboatConfig.driverConfig(next));
+        container.saveData();
+        updateDriverButton();
+        Toast.makeText(this, usingTurnip() ? "Using Turnip driver" : "Using the phone's own GPU driver", Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateDriverButton() {
+        if (driverButton != null) {
+            driverButton.setText(usingTurnip() ? "Graphics: Turnip (tap to switch)" : "Graphics: Qualcomm (tap to switch)");
+        }
+    }
+
+    // ---------------------------------------------------------------- UI
+
+    private SharedPreferences prefs() {
+        return PreferenceManager.getDefaultSharedPreferences(this);
+    }
+
+    private int dp(float v) {
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
+    }
+
+    private void setStatus(String text, boolean working) {
+        if (statusView != null) statusView.setText(text);
+        if (progressBar != null) progressBar.setVisibility(working ? View.VISIBLE : View.GONE);
+    }
+
+    private void showButtons(boolean play, boolean importButtons, boolean advanced) {
+        playButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        folderButton.setVisibility(importButtons ? View.VISIBLE : View.GONE);
+        zipButton.setVisibility(importButtons ? View.VISIBLE : View.GONE);
+        folderButton.setText(play ? "Re-import game folder" : "Import game folder");
+        zipButton.setText(play ? "Re-import from .zip" : "Import from .zip");
+        driverButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        advancedButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
+    }
+
+    private Button makeButton(String text, int color, View.OnClickListener listener) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(16);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(14));
+        b.setBackground(bg);
+        b.setOnClickListener(listener);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(320), dp(52));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = dp(10);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(24), dp(28), dp(24), dp(28));
+
+        TextView title = new TextView(this);
+        title.setText("Tugboat's Boneventure");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(30);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        root.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Android launcher");
+        subtitle.setTextColor(0xFF9FC6E8);
+        subtitle.setTextSize(14);
+        subtitle.setGravity(Gravity.CENTER);
+        root.addView(subtitle);
+
+        progressBar = new ProgressBar(this);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        plp.gravity = Gravity.CENTER_HORIZONTAL;
+        plp.topMargin = dp(18);
+        progressBar.setLayoutParams(plp);
+        root.addView(progressBar);
+
+        statusView = new TextView(this);
+        statusView.setTextColor(0xFFE6EEF5);
+        statusView.setTextSize(15);
+        statusView.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(14);
+        slp.bottomMargin = dp(8);
+        statusView.setLayoutParams(slp);
+        root.addView(statusView);
+
+        playButton = makeButton("Play", 0xFFE0662F, v -> launchGame());
+        playButton.setTextSize(20);
+        playButton.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(playButton);
+        folderButton = makeButton("Import game folder", 0xFF2D6A9F, v -> pickFolder());
+        root.addView(folderButton);
+        zipButton = makeButton("Import from .zip", 0xFF2D6A9F, v -> pickZip());
+        root.addView(zipButton);
+        driverButton = makeButton("Graphics", 0xFF3B4A5C, v -> toggleDriver());
+        root.addView(driverButton);
+        advancedButton = makeButton("Advanced settings", 0xFF3B4A5C, v -> startActivity(new Intent(this, MainActivity.class)));
+        root.addView(advancedButton);
+
+        showButtons(false, false, false);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(0xFF0E2233);
+        scroll.addView(root);
+        setContentView(scroll);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        worker.shutdown();
+    }
+}
