@@ -17,6 +17,7 @@ The app is [Winlator Cmod](https://github.com/coffincolors/winlator) (Wine + Box
   - **Off**: no touch controls,
 - controls through the game's own keyboard bindings (read from its input setup), so they work whether or not the game sees a gamepad. The touch HUD and any real controller press: left stick W A S D, right stick I J K L (pulsed for slow turns), A Space + Enter (jump, confirm), B 1 + Right Ctrl (weapon swap, skip/back), X F + Z (attack), Y E + X (interact), LB/LT Q and RB/RT R (menu tabs), Menu Esc (pause), View Right Ctrl (skip/back), D-pad arrow keys with up/down also turning the mouse wheel (camera zoom). When a real controller connects, the touch HUD turns off and the game goes full screen,
 - a CRT screen filter that comes on with the Frame HUD,
+- an offline Steam layer (`steamshim/`, built with clang): the game keeps its saves in Steam Cloud and won't load a level without Steam, which can't run on Android. A small stand-in for its `steam_api64.dll` keeps those saves as files in `AppData\Roaming\TugboatSaves` and answers every other Steam call with nothing. It doesn't fake ownership or achievements. The game's own DLL is kept as `steam_api64.dll.steam-original`,
 - a quick switch between the Turnip and Qualcomm GPU drivers,
 - the full Winlator settings under *Advanced settings*.
 

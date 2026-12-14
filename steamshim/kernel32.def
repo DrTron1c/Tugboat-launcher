@@ -1,0 +1,16 @@
+LIBRARY kernel32.dll
+EXPORTS
+    CreateFileA
+    ReadFile
+    WriteFile
+    CloseHandle
+    GetFileSizeEx
+    DeleteFileA
+    CreateDirectoryA
+    GetModuleFileNameA
+    GetFileAttributesA
+    FindFirstFileA
+    FindNextFileA
+    FindClose
+    MoveFileExA
+    GetEnvironmentVariableA

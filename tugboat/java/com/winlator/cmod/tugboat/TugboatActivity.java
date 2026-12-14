@@ -389,9 +389,41 @@ public class TugboatActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * The game keeps its saves in Steam Cloud and stops loading levels when Steam isn't there (it
+     * can't run on Android). The offline Steam layer (steamshim/ in the repo) stands in for the
+     * game's steam_api64.dll and keeps those saves as files in AppData\Roaming\TugboatSaves.
+     * The game's own DLL is kept next to it as steam_api64.dll.steam-original.
+     */
+    private void installSteamLayer() {
+        File dll = new File(gameDir(), "Tugboat64_Data/Plugins/x86_64/steam_api64.dll");
+        if (!dll.getParentFile().isDirectory()) return;
+        try {
+            byte[] ours;
+            try (InputStream in = getAssets().open("tugboat_steam/steam_api64.dll")) {
+                java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+                byte[] b = new byte[65536];
+                int n;
+                while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+                ours = buf.toByteArray();
+            }
+            if (dll.isFile() && dll.length() == ours.length
+                    && java.util.Arrays.equals(java.nio.file.Files.readAllBytes(dll.toPath()), ours)) return;
+            File original = new File(dll.getParentFile(), "steam_api64.dll.steam-original");
+            if (dll.isFile() && !original.exists() && !dll.renameTo(original)) Log.w("Tugboat", "couldn't keep the original Steam DLL");
+            try (OutputStream out = new FileOutputStream(dll)) {
+                out.write(ours);
+            }
+        }
+        catch (IOException e) {
+            Log.e("Tugboat", "offline Steam layer", e);
+        }
+    }
+
     private void launchGame() {
         if (!isGameInstalled() || busy) return;
         TugboatSkin.prepare(this);
+        installSteamLayer();
         writeShortcut();
         Intent intent = new Intent(this, XServerDisplayActivity.class);
         intent.putExtra("container_id", container.id);
