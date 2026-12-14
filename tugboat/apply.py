@@ -42,6 +42,9 @@ def copy_tree(src, dst):
             shutil.copy2(os.path.join(base, name), os.path.join(dst, rel, name))
 
 
+# 0. Cmod ships a copied build profile in assets/dexopt; release builds generate their own
+shutil.rmtree(os.path.join(main, "assets", "dexopt"), ignore_errors=True)
+
 # 1. Our code, assets and resources
 copy_tree(os.path.join(ROOT, "java"), os.path.join(main, "java"))
 copy_tree(os.path.join(ROOT, "assets"), os.path.join(main, "assets"))
