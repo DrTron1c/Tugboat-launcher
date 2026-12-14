@@ -332,11 +332,13 @@ public class TugboatActivity extends AppCompatActivity {
                 File[] inGame = gameDir().listFiles((dir, name) -> name.toLowerCase().endsWith(".log"));
                 if (inGame != null) java.util.Collections.addAll(files, inGame);
                 if (shortcutFile().isFile()) files.add(shortcutFile());
+                File display = new File(getFilesDir(), "tugboat-display.log");
+                if (display.isFile()) files.add(display);
                 if (files.isEmpty()) {
                     message = "No logs yet: play the game first";
                 }
                 else {
-                    String name = "Tugboat-logs-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.UK)
+                    String name = "Tugboat-logs-build" + TugboatUpdater.installedBuild(this) + "-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.UK)
                             .format(new java.util.Date()) + ".zip";
                     android.content.ContentValues values = new android.content.ContentValues();
                     values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);

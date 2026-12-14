@@ -155,7 +155,32 @@ menu = must_sub(r"(\n([ \t]*)<!-- ===== INPUT ===== -->)",
                 menu, "HUD style menu item", count=1)
 write(menu_path, menu)
 
-# 7. Version and signing
+# 7. Screen effects (the CRT filter): Winlator sizes their buffers once, for the view size at that
+#    moment, and never again. The Frame HUD shrinks the game view to the frame's window right after
+#    turning CRT on, so the picture came out small in the bottom-left corner. Resize them with the view.
+ec_path = os.path.join(main, "java", "com", "winlator", "cmod", "renderer", "EffectComposer.java")
+ec = read(ec_path)
+ec = must_sub(r"(\n[ \t]*)private void initBuffers\(\) \{",
+              r"\1private int tugboatBufferWidth, tugboatBufferHeight;\n"
+              r"\1private static void tugboatFree(RenderTarget t) {\n"
+              r"\1    if (t == null) return;\n"
+              r"\1    if (t.getFramebuffer() != 0) GLES20.glDeleteFramebuffers(1, new int[]{t.getFramebuffer()}, 0);\n"
+              r"\1    t.destroy();\n"
+              r"\1}\n"
+              r"\1private void initBuffers() {\n"
+              r"\1    int w = renderer.getSurfaceWidth(), h = renderer.getSurfaceHeight();\n"
+              r"\1    if (readBuffer != null && (w != tugboatBufferWidth || h != tugboatBufferHeight)) { // Tugboat: view resized\n"
+              r"\1        tugboatFree(readBuffer);\n"
+              r"\1        tugboatFree(writeBuffer);\n"
+              r"\1        readBuffer = null;\n"
+              r"\1        writeBuffer = null;\n"
+              r"\1    }\n"
+              r"\1    tugboatBufferWidth = w;\n"
+              r"\1    tugboatBufferHeight = h;",
+              ec, "EffectComposer resize", count=1)
+write(ec_path, ec)
+
+# 8. Version and signing
 gradle_path = os.path.join(app, "build.gradle")
 gradle = read(gradle_path)
 gradle = must_sub(r"versionCode\s+\d+", f"versionCode {100 + build}", gradle, "versionCode", count=1)

@@ -297,13 +297,61 @@ public final class TugboatSkin {
             @Override public void onInputDeviceChanged(int deviceId) { onDevicesChanged(); }
         };
 
+        private int syncTicks;
         private final Runnable syncLoop = new Runnable() {
             @Override
             public void run() {
                 syncLayout();
+                if (syncTicks++ % 20 == 6) dumpDisplay(); // 3 s in, then every 10 s
                 handler.postDelayed(this, 500);
             }
         };
+
+        /**
+         * Writes what is on the game screen (every X window with its position and size, the screen
+         * and view sizes) to files/tugboat-display.log, which "Save game logs" includes, so picture
+         * size and placement problems can be pinned down.
+         */
+        private void dumpDisplay() {
+            try {
+                com.winlator.cmod.xserver.XServer xs = activity.getXServer();
+                if (xs == null) return;
+                StringBuilder sb = new StringBuilder();
+                sb.append("time ").append(new java.util.Date()).append('\n');
+                sb.append("x screen ").append(xs.screenInfo.width).append('x').append(xs.screenInfo.height).append('\n');
+                sb.append("hud style ").append(effectiveStyle()).append(" skinActive ").append(skinActive()).append('\n');
+                sb.append("hud view ").append(getWidth()).append('x').append(getHeight()).append('\n');
+                sb.append("game view ").append(xServerView.getLeft()).append(',').append(xServerView.getTop()).append(' ')
+                        .append(xServerView.getWidth()).append('x').append(xServerView.getHeight()).append('\n');
+                try (com.winlator.cmod.xserver.XLock lock = xs.lock(com.winlator.cmod.xserver.XServer.Lockable.WINDOW_MANAGER)) {
+                    dumpWindow(sb, xs.windowManager.rootWindow, 0, 0, 0);
+                }
+                sb.append('\n');
+                java.io.File f = new java.io.File(activity.getFilesDir(), "tugboat-display.log");
+                boolean append = f.length() < 200_000;
+                try (java.io.FileWriter w = new java.io.FileWriter(f, append)) {
+                    w.write(sb.toString());
+                }
+            }
+            catch (Throwable e) {
+                Log.e(TAG, "display dump", e);
+            }
+        }
+
+        private static void dumpWindow(StringBuilder sb, com.winlator.cmod.xserver.Window w, int depth, int ox, int oy) {
+            if (depth > 12) return;
+            for (int i = 0; i < depth; i++) sb.append("  ");
+            com.winlator.cmod.xserver.Drawable c = w.getContent();
+            sb.append("win ").append(Integer.toHexString(w.id)).append(" '").append(w.getClassName()).append("' at ")
+                    .append(ox + w.getX()).append(',').append(oy + w.getY()).append(' ')
+                    .append(w.getWidth()).append('x').append(w.getHeight())
+                    .append(w.attributes.isMapped() ? " mapped" : " unmapped");
+            if (c != null) sb.append(" content ").append(c.width).append('x').append(c.height);
+            sb.append('\n');
+            for (com.winlator.cmod.xserver.Window child : w.getChildren()) {
+                dumpWindow(sb, child, depth + 1, ox + w.getX(), oy + w.getY());
+            }
+        }
 
         HudView(XServerDisplayActivity activity, View xServerView, View touchpadView, InputControlsView icv) throws IOException {
             super(activity);
