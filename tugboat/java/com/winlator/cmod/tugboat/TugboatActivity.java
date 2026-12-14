@@ -57,6 +57,7 @@ import java.util.zip.ZipInputStream;
 public class TugboatActivity extends AppCompatActivity {
     private static final String TAG = "Tugboat";
     private static final String PREF_CONTAINER_ID = "tugboat_container_id";
+    private static final String PREF_STABLE_MODE = "tugboat_stable_mode";
     private static final int REQ_PICK_FOLDER = 7101;
     private static final int REQ_PICK_ZIP = 7102;
 
@@ -69,6 +70,7 @@ public class TugboatActivity extends AppCompatActivity {
     private Button folderButton;
     private Button zipButton;
     private Button driverButton;
+    private Button modeButton;
     private Button advancedButton;
 
     private Container container;
@@ -170,6 +172,7 @@ public class TugboatActivity extends AppCompatActivity {
 
     private void refreshState() {
         updateDriverButton();
+        updateModeButton();
         if (isGameInstalled()) {
             writeShortcut();
             setStatus("Ready. Tap Play to start. In game, tap the gamepad icon in the menu (Back button) to hide or edit the touch controls.", false);
@@ -220,7 +223,8 @@ public class TugboatActivity extends AppCompatActivity {
                 + "StartupWMClass=" + TugboatConfig.GAME_EXE.toLowerCase() + "\n\n"
                 + "[Extra Data]\n"
                 + "controlsProfile=" + TugboatConfig.CONTROLS_PROFILE_ID + "\n"
-                + "execArgs=" + TugboatConfig.execArgs(this) + "\n"
+                + "execArgs=" + TugboatConfig.execArgs(this) + (stableMode() ? " -force-gfx-direct" : "") + "\n"
+                + (stableMode() ? "box64Preset=STABILITY\n" : "")
                 + "disableXinput=0\n";
         FileUtils.writeString(shortcutFile(), content);
     }
@@ -394,6 +398,23 @@ public class TugboatActivity extends AppCompatActivity {
         Toast.makeText(this, usingTurnip() ? "Using Turnip driver" : "Using the phone's own GPU driver", Toast.LENGTH_SHORT).show();
     }
 
+    private boolean stableMode() {
+        return prefs().getBoolean(PREF_STABLE_MODE, false);
+    }
+
+    private void toggleMode() {
+        prefs().edit().putBoolean(PREF_STABLE_MODE, !stableMode()).apply();
+        if (container != null && isGameInstalled()) writeShortcut();
+        updateModeButton();
+        Toast.makeText(this, stableMode() ? "Stable mode: slower but safer if the game crashes or freezes" : "Smooth mode: best performance", Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateModeButton() {
+        if (modeButton != null) {
+            modeButton.setText(stableMode() ? "Mode: Stable (tap for Smooth)" : "Mode: Smooth (tap for Stable)");
+        }
+    }
+
     private void updateDriverButton() {
         if (driverButton != null) {
             driverButton.setText(usingTurnip() ? "Graphics: Turnip (tap to switch)" : "Graphics: Qualcomm (tap to switch)");
@@ -422,6 +443,7 @@ public class TugboatActivity extends AppCompatActivity {
         folderButton.setText(play ? "Re-import game folder" : "Import game folder");
         zipButton.setText(play ? "Re-import from .zip" : "Import from .zip");
         driverButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        modeButton.setVisibility(play ? View.VISIBLE : View.GONE);
         advancedButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
     }
 
@@ -491,6 +513,8 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(zipButton);
         driverButton = makeButton("Graphics", 0xFF3B4A5C, v -> toggleDriver());
         root.addView(driverButton);
+        modeButton = makeButton("Mode", 0xFF3B4A5C, v -> toggleMode());
+        root.addView(modeButton);
         advancedButton = makeButton("Advanced settings", 0xFF3B4A5C, v -> startActivity(new Intent(this, MainActivity.class)));
         root.addView(advancedButton);
 
