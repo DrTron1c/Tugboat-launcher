@@ -74,6 +74,10 @@ public final class TugboatConfig {
         data.put("wincomponents", Container.DEFAULT_WINCOMPONENTS);
         data.put("drives", Container.DEFAULT_DRIVES);
         data.put("showFPS", false);
+        // Normal startup: Wine's controller services (winebus, winehid, PlugPlay) must run, or
+        // Rewired, the game's input system, finds no controller. Winlator's default "Essential"
+        // switches them off.
+        data.put("startupSelection", Container.STARTUP_SELECTION_NORMAL);
         data.put("fullscreenStretched", false);
         data.put("box64Version", DefaultVersion.BOX64);
         data.put("box64Preset", Box86_64Preset.INTERMEDIATE);

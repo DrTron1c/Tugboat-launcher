@@ -280,6 +280,8 @@ public class TugboatActivity extends AppCompatActivity {
                 + (stableMode() ? "graphicsDriverConfig=" + stableDriverConfig() + "\n" : "")
                 + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + "\n"
                 + "disableXinput=0\n"
+                // Wine's controller services on, so the game sees the touch HUD / real controller
+                + "startupSelection=" + Container.STARTUP_SELECTION_NORMAL + "\n"
                 // XInput: the touch HUD and any real controller reach the game as an Xbox controller
                 + "inputType=" + WinHandler.FLAG_INPUT_TYPE_XINPUT + "\n";
         FileUtils.writeString(shortcutFile(), content);

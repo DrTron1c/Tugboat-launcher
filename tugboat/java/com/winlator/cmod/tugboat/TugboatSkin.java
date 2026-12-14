@@ -212,8 +212,7 @@ public final class TugboatSkin {
     }
 
     private static final class DPad {
-        float cx, cy, hitRadius, pivotX, pivotY, scaleX = 1, scaleY = 1;
-        Bitmap sprite;
+        float cx, cy, hitRadius;
         Binding[] bindings = new Binding[4];
         boolean[] down = new boolean[4];
         int pointer = -1;
@@ -470,21 +469,7 @@ public final class TugboatSkin {
             for (Button b : layout.buttons) {
                 if (b.downCount > 0 && b.pressed != null) canvas.drawBitmap(b.pressed, null, toScreen(b.pressedAt, frameStyle), paint);
             }
-            DPad d = layout.dpad;
-            if (d != null && d.sprite != null) {
-                float s = frameStyle ? frameScale() : standardScale();
-                RectF c = toScreen(new RectF(d.cx, d.cy, d.cx, d.cy), frameStyle);
-                for (int dir = 0; dir < 4; dir++) {
-                    if (!d.down[dir]) continue;
-                    canvas.save();
-                    canvas.translate(c.left, c.top);
-                    canvas.rotate(90f * dir);
-                    float sx = s * d.scaleX, sy = s * d.scaleY;
-                    canvas.drawBitmap(d.sprite, null, new RectF(-d.pivotX * sx, -d.pivotY * sy,
-                            (d.sprite.getWidth() - d.pivotX) * sx, (d.sprite.getHeight() - d.pivotY) * sy), paint);
-                    canvas.restore();
-                }
-            }
+            // D-pad: just the main one from the art, no pressed overlay on top (presses give a buzz)
             for (Stick st : layout.sticks) {
                 if (st.base != null) canvas.drawBitmap(st.base, null, toScreen(st.baseRect, frameStyle), paint);
                 float ax = st.cx + st.valueX * st.travel, ay = st.cy + st.valueY * st.travel;
@@ -767,15 +752,6 @@ public final class TugboatSkin {
                 d.cx = (float) c.getDouble(0);
                 d.cy = (float) c.getDouble(1);
                 d.hitRadius = (float) dj.getDouble("hitRadius");
-                d.sprite = bitmap(assets, dj.getString("sprite"));
-                JSONArray pv = dj.getJSONArray("pivot");
-                d.pivotX = (float) pv.getDouble(0);
-                d.pivotY = (float) pv.getDouble(1);
-                JSONArray sc = dj.optJSONArray("spriteScale");
-                if (sc != null) {
-                    d.scaleX = (float) sc.getDouble(0);
-                    d.scaleY = (float) sc.getDouble(1);
-                }
                 JSONArray bs = dj.getJSONArray("bindings");
                 for (int i = 0; i < 4; i++) d.bindings[i] = Binding.valueOf(bs.getString(i));
                 layout.dpad = d;
