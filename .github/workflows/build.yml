@@ -20,7 +20,8 @@ env:
   CMOD_REPO: coffincolors/winlator
   CMOD_SHA: 49bfb90fce932107cf6a7c1af62f910e7a1a2bfd
   OPENXR_SHA: 977f6675bc0057d5a54ed290cb5c71c699b1c0ab
-  SDL_SHA: 41d83265115ad2e8c686ff29240648a471c85fde
+  # Cmod pins an SDL commit that no longer exists upstream; SDL 2.32.10 provides the same SDL2 target.
+  SDL_REF: refs/tags/release-2.32.10
 
 jobs:
   build:
@@ -44,7 +45,7 @@ jobs:
           }
           fetch_at cmod "$CMOD_REPO" "$CMOD_SHA"
           fetch_at cmod/app/src/main/cpp/OpenXR-SDK KhronosGroup/OpenXR-SDK "$OPENXR_SHA"
-          fetch_at cmod/app/src/main/cpp/sdl2 libsdl-org/SDL "$SDL_SHA"
+          fetch_at cmod/app/src/main/cpp/sdl2 libsdl-org/SDL "$SDL_REF"
 
       - name: Add system image from the Cmod release APK
         run: |
