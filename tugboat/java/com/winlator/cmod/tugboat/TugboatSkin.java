@@ -10,6 +10,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.hardware.input.InputManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -17,6 +18,7 @@ import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -38,8 +40,11 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -84,14 +89,51 @@ public final class TugboatSkin {
         PreferenceManager.getDefaultSharedPreferences(context).edit().putInt(PREF_HUD, mode).apply();
     }
 
-    /** The first connected game controller (not the phone's own buttons), or null. */
+    /**
+     * The first connected game controller, or null. Strict on purpose: Winlator's own check also
+     * accepts keyboards and the tablet's built-in keys (their "button" source bit overlaps the
+     * gamepad one), which switched the touch HUD off with no controller in sight.
+     */
     public static InputDevice physicalController() {
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice device = InputDevice.getDevice(id);
             if (device == null || device.isVirtual()) continue;
-            if (ControllerManager.isGameController(device)) return device;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !device.isExternal()) continue; // built into the phone
+            int sources = device.getSources();
+            boolean gamepad = (sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+            boolean joystick = (sources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+            if (!gamepad && !joystick) continue;
+            boolean[] keys = device.hasKeys(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B);
+            boolean faceButtons = keys[0] && keys[1];
+            boolean stick = device.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_JOYSTICK) != null
+                    && device.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_JOYSTICK) != null;
+            if (faceButtons && (stick || gamepad)) return device;
         }
         return null;
+    }
+
+    /**
+     * Called by the Tugboat screen before each launch: puts the Tugboat controls profile in place
+     * (Winlator only copies bundled profiles on a fresh install, never adds new ones) and turns off
+     * Winlator's "hide the controls after 5 seconds without a touch".
+     */
+    public static void prepare(Context context) {
+        try {
+            new InputControlsManager(context).getProfiles(); // lets Winlator copy its own profiles first
+            File target = ControlsProfile.getProfileFile(context, TugboatConfig.CONTROLS_PROFILE_ID);
+            try (InputStream in = context.getAssets().open("inputcontrols/profiles/controls-" + TugboatConfig.CONTROLS_PROFILE_ID + ".icp");
+                 OutputStream out = new FileOutputStream(target)) {
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+        }
+        catch (Exception e) {
+            Log.e(TAG, "prepare profile", e);
+        }
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .putBoolean("touchscreen_timeout_enabled", false)
+                .apply();
     }
 
     public static boolean hasPhysicalController() {
@@ -124,6 +166,7 @@ public final class TugboatSkin {
         }
         catch (Exception e) {
             Log.e(TAG, "HUD skin unavailable", e);
+            Toast.makeText(activity, "Touch HUD couldn't load (" + e + "), using the Classic buttons", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -233,7 +276,11 @@ public final class TugboatSkin {
         }
 
         void start() {
-            controllerConnected = hasPhysicalController();
+            InputDevice pad = physicalController();
+            controllerConnected = pad != null;
+            if (pad != null) {
+                Toast.makeText(activity, "Controller found (" + pad.getName() + "): touch HUD off, full screen", Toast.LENGTH_LONG).show();
+            }
             inputManager = (InputManager) activity.getSystemService(Context.INPUT_SERVICE);
             if (inputManager != null) inputManager.registerInputDeviceListener(deviceListener, handler);
             // after XServerDisplayActivity has shown the shortcut's controls profile
@@ -267,7 +314,7 @@ public final class TugboatSkin {
             int style = effectiveStyle();
             if (style != HUD_FRAME && style != HUD_STANDARD) return false;
             ControlsProfile p = icv.getProfile();
-            return icv.getVisibility() == View.VISIBLE && p != null && p.id == TugboatConfig.CONTROLS_PROFILE_ID;
+            return p != null && p.id == TugboatConfig.CONTROLS_PROFILE_ID;
         }
 
         private ControlsProfile tugboatProfile() {
@@ -296,7 +343,11 @@ public final class TugboatSkin {
                 else {
                     ControlsProfile p = tugboatProfile();
                     ControlsProfile shown = icv.getProfile();
-                    if (p != null && (shown == null || shown.id != p.id || icv.getVisibility() != View.VISIBLE)) {
+                    if (p == null) {
+                        Toast.makeText(activity, "Touch HUD: Tugboat controls profile missing. Go back and press Play again.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                    else if (shown == null || shown.id != p.id || icv.getVisibility() != View.VISIBLE) {
                         activity.showInputControls(p);
                     }
                 }
@@ -467,12 +518,7 @@ public final class TugboatSkin {
                     int id = event.getPointerId(index);
                     float[] a = toArt(event.getX(index), event.getY(index), frameStyle);
                     Object target = hitTest(layout, a[0], a[1]);
-                    if (target == null) {
-                        if (action != MotionEvent.ACTION_DOWN) return true;
-                        // Frame style: the art around the game swallows stray touches; the game window
-                        // (and the whole screen in Standard style) passes them on to the touchpad.
-                        return frameStyle && !gameWindow.contains(a[0], a[1]);
-                    }
+                    if (target == null) return true; // touches off the buttons do nothing: no mouse
                     pointers.put(id, target);
                     press(target, id, a[0], a[1]);
                     performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);

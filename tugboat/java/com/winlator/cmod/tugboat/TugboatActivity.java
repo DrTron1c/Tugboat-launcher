@@ -287,6 +287,7 @@ public class TugboatActivity extends AppCompatActivity {
 
     private void launchGame() {
         if (!isGameInstalled() || busy) return;
+        TugboatSkin.prepare(this);
         writeShortcut();
         Intent intent = new Intent(this, XServerDisplayActivity.class);
         intent.putExtra("container_id", container.id);

@@ -107,6 +107,14 @@ write(renderer_path, renderer)
 #    to the in-game pull-out menu.
 xsd_path = os.path.join(main, "java", "com", "winlator", "cmod", "XServerDisplayActivity.java")
 xsd = read(xsd_path)
+# no mouse cursor: Winlator turns it on when the game's window first appears
+xsd = must_sub(r"xServerView\.getRenderer\(\)\.setCursorVisible\(true\);",
+               "xServerView.getRenderer().setCursorVisible(false); // Tugboat: no mouse cursor",
+               xsd, "hide mouse cursor", count=1)
+# Winlator hides the on-screen controls 5 s after a touch unless the setting was ever saved as off
+xsd = must_sub(r'preferences\.getBoolean\("touchscreen_timeout_enabled", true\)',
+               'preferences.getBoolean("touchscreen_timeout_enabled", false)',
+               xsd, "controls timeout off by default", count=1)
 xsd = must_sub(r"private void showInputControls\(ControlsProfile profile\)", "public void showInputControls(ControlsProfile profile)",
                xsd, "showInputControls public", count=1)
 xsd = must_sub(r"private void hideInputControls\(\)", "public void hideInputControls()", xsd, "hideInputControls public", count=1)
