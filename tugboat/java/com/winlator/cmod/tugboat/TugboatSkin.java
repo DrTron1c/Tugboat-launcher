@@ -13,6 +13,7 @@ import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.util.SparseArray;
 import android.view.Gravity;
@@ -33,6 +34,9 @@ import com.winlator.cmod.inputcontrols.Binding;
 import com.winlator.cmod.inputcontrols.ControllerManager;
 import com.winlator.cmod.inputcontrols.ControlsProfile;
 import com.winlator.cmod.inputcontrols.InputControlsManager;
+import com.winlator.cmod.renderer.EffectComposer;
+import com.winlator.cmod.renderer.effects.CRTEffect;
+import com.winlator.cmod.widget.XServerView;
 import com.winlator.cmod.widget.InputControlsView;
 import com.winlator.cmod.winhandler.WinHandler;
 
@@ -78,6 +82,55 @@ public final class TugboatSkin {
 
     private static HudView current;
 
+    // What each control presses, from the game's own key bindings (its Rewired keyboard map) and the
+    // button the game gives each action on a gamepad:
+    //   move W A S D, camera I J K L, jump Space, interact E, attack F, weapon swap 1, pause Esc,
+    //   confirm / select choice Enter, skip / back Right Ctrl, tab left Q, tab right R, menu extras Z / X,
+    //   camera zoom mouse wheel, menus also arrow keys.
+    private static final Map<String, Binding[]> BUTTON_KEYS = new HashMap<>();
+    static {
+        BUTTON_KEYS.put("a", new Binding[]{Binding.KEY_SPACE, Binding.KEY_ENTER});   // jump; confirm, select choice
+        BUTTON_KEYS.put("b", new Binding[]{Binding.KEY_1, Binding.KEY_CTRL_R});      // weapon swap; skip, back
+        BUTTON_KEYS.put("x", new Binding[]{Binding.KEY_F, Binding.KEY_Z});           // attack; menu extra 1
+        BUTTON_KEYS.put("y", new Binding[]{Binding.KEY_E, Binding.KEY_X});           // interact; menu extra 2
+        BUTTON_KEYS.put("lb", new Binding[]{Binding.KEY_Q});                          // menu tab left
+        BUTTON_KEYS.put("lt", new Binding[]{Binding.KEY_Q});
+        BUTTON_KEYS.put("rb", new Binding[]{Binding.KEY_R});                          // menu tab right
+        BUTTON_KEYS.put("rt", new Binding[]{Binding.KEY_R});
+        BUTTON_KEYS.put("menu", new Binding[]{Binding.KEY_ESC});                      // pause
+        BUTTON_KEYS.put("view", new Binding[]{Binding.KEY_CTRL_R});                   // skip, back
+    }
+    /** up, right, down, left */
+    private static final Binding[] MOVE_KEYS = {Binding.KEY_W, Binding.KEY_D, Binding.KEY_S, Binding.KEY_A};
+    private static final Binding[] CAMERA_KEYS = {Binding.KEY_I, Binding.KEY_L, Binding.KEY_K, Binding.KEY_J};
+    private static final Binding[] DPAD_KEYS = {Binding.KEY_UP, Binding.KEY_RIGHT, Binding.KEY_DOWN, Binding.KEY_LEFT};
+    private static final int TOUCH = 0, PAD = 1;
+
+    /** A real controller's buttons, turned into the game's keys. Called first by the game screen. */
+    public static boolean onPhysicalKey(KeyEvent event) {
+        HudView hud = current;
+        return hud != null && hud.physicalKey(event);
+    }
+
+    /** A real controller's sticks, triggers and D-pad, turned into the game's keys. */
+    public static boolean onPhysicalMotion(MotionEvent event) {
+        HudView hud = current;
+        return hud != null && hud.physicalMotion(event);
+    }
+
+    static boolean isGamepadDevice(InputDevice device) {
+        if (device == null || device.isVirtual()) return false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !device.isExternal()) return false; // built into the phone
+        int sources = device.getSources();
+        boolean gamepad = (sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+        boolean joystick = (sources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
+        if (!gamepad && !joystick) return false;
+        boolean[] keys = device.hasKeys(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B);
+        boolean stick = device.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_JOYSTICK) != null
+                && device.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_JOYSTICK) != null;
+        return keys[0] && keys[1] && (stick || gamepad);
+    }
+
     private TugboatSkin() {}
 
     public static int hudStyle(Context context) {
@@ -97,17 +150,7 @@ public final class TugboatSkin {
     public static InputDevice physicalController() {
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice device = InputDevice.getDevice(id);
-            if (device == null || device.isVirtual()) continue;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !device.isExternal()) continue; // built into the phone
-            int sources = device.getSources();
-            boolean gamepad = (sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
-            boolean joystick = (sources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
-            if (!gamepad && !joystick) continue;
-            boolean[] keys = device.hasKeys(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B);
-            boolean faceButtons = keys[0] && keys[1];
-            boolean stick = device.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_JOYSTICK) != null
-                    && device.getMotionRange(MotionEvent.AXIS_Y, InputDevice.SOURCE_JOYSTICK) != null;
-            if (faceButtons && (stick || gamepad)) return device;
+            if (isGamepadDevice(device)) return device;
         }
         return null;
     }
@@ -194,7 +237,6 @@ public final class TugboatSkin {
 
     private static final class Button {
         String id;
-        Binding binding;
         RectF hit;
         RectF pressedAt;
         Bitmap pressed;
@@ -203,7 +245,7 @@ public final class TugboatSkin {
 
     private static final class Stick {
         float cx, cy, travel, touchRadius, fullTilt;
-        Binding bindingX, bindingY;
+        boolean left; // left stick moves, right stick turns the camera
         Bitmap cap;
         Bitmap base;
         RectF baseRect;
@@ -213,8 +255,9 @@ public final class TugboatSkin {
 
     private static final class DPad {
         float cx, cy, hitRadius;
-        Binding[] bindings = new Binding[4];
-        boolean[] down = new boolean[4];
+        final Bitmap[] arm = new Bitmap[4];   // the main D-pad's pressed side: up, right, down, left
+        final RectF[] armRect = new RectF[4];
+        final float[] depth = new float[4];    // press animation, 0..1
         int pointer = -1;
     }
 
@@ -246,6 +289,17 @@ public final class TugboatSkin {
         ControlsProfile profile;
         boolean controllerConnected;
         final SparseArray<Object> pointers = new SparseArray<>();
+        final Map<Binding, Integer> held = new HashMap<>();
+        final boolean[][] dpadDown = new boolean[2][4];   // [TOUCH or PAD][direction]
+        final boolean[][] moveDown = new boolean[2][4];
+        final java.util.Set<String> padButtons = new java.util.HashSet<>();
+        final float[] camX = new float[2], camY = new float[2];
+        final boolean[] camHeld = new boolean[4];
+        int camTick;
+        boolean camRunning, wheelRunning;
+        long lastAnim;
+        final Paint armPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        CRTEffect crt;
         private InputManager inputManager;
 
         private final InputManager.InputDeviceListener deviceListener = new InputManager.InputDeviceListener() {
@@ -290,6 +344,7 @@ public final class TugboatSkin {
         @Override
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
+            releaseEverything();
             handler.removeCallbacksAndMessages(null);
             if (inputManager != null) inputManager.unregisterInputDeviceListener(deviceListener);
             if (current == this) current = null;
@@ -299,7 +354,7 @@ public final class TugboatSkin {
             boolean now = hasPhysicalController();
             if (now == controllerConnected) return;
             controllerConnected = now;
-            releaseAll();
+            releaseEverything();
             applyStyle();
             Toast.makeText(activity, now ? "Controller connected: touch controls off, full screen" : "Controller disconnected: touch controls back on",
                     Toast.LENGTH_SHORT).show();
@@ -364,6 +419,7 @@ public final class TugboatSkin {
         /** Game view size and HUD visibility follow the current style. */
         void syncLayout() {
             boolean active = skinActive();
+            setCrt(active && effectiveStyle() == HUD_FRAME); // the stylised frame comes with the CRT look
             if (!active && !pointersEmpty()) releaseAll();
             setVisibility(active ? View.VISIBLE : View.GONE);
             if (getWidth() == 0) return;
@@ -383,6 +439,25 @@ public final class TugboatSkin {
             }
             place(xServerView, w, h, left, top);
             place(touchpadView, w, h, left, top); // so taps in the game window land in the right spot
+        }
+
+        private void setCrt(boolean on) {
+            try {
+                if (!(xServerView instanceof XServerView)) return;
+                EffectComposer composer = ((XServerView) xServerView).getRenderer().getEffectComposer();
+                CRTEffect existing = composer.getEffect(CRTEffect.class);
+                if (on && existing == null) {
+                    crt = new CRTEffect();
+                    composer.addEffect(crt);
+                }
+                else if (!on && existing != null && existing == crt) { // only the one the HUD turned on
+                    composer.removeEffect(crt);
+                    crt = null;
+                }
+            }
+            catch (Exception e) {
+                Log.e(TAG, "CRT", e);
+            }
         }
 
         private static void place(View view, int w, int h, int left, int top) {
@@ -469,7 +544,28 @@ public final class TugboatSkin {
             for (Button b : layout.buttons) {
                 if (b.downCount > 0 && b.pressed != null) canvas.drawBitmap(b.pressed, null, toScreen(b.pressedAt, frameStyle), paint);
             }
-            // D-pad: just the main one from the art, no pressed overlay on top (presses give a buzz)
+            // D-pad: the main one from the art; the pressed side sinks and darkens (quick animation)
+            DPad d = layout.dpad;
+            if (d != null) {
+                long now = SystemClock.uptimeMillis();
+                float dt = lastAnim == 0 ? 0.016f : Math.min(0.05f, (now - lastAnim) / 1000f);
+                lastAnim = now;
+                boolean animating = false;
+                for (int dir = 0; dir < 4; dir++) {
+                    boolean down = dpadDown[TOUCH][dir] || dpadDown[PAD][dir];
+                    float target = down ? 1f : 0f;
+                    float step = dt / (down ? 0.06f : 0.11f);
+                    if (d.depth[dir] < target) d.depth[dir] = Math.min(target, d.depth[dir] + step);
+                    else if (d.depth[dir] > target) d.depth[dir] = Math.max(target, d.depth[dir] - step);
+                    if (d.depth[dir] != target) animating = true;
+                    if (d.depth[dir] > 0.01f && d.arm[dir] != null) {
+                        armPaint.setAlpha(Math.round(255 * d.depth[dir]));
+                        canvas.drawBitmap(d.arm[dir], null, toScreen(d.armRect[dir], frameStyle), armPaint);
+                    }
+                }
+                if (animating) postInvalidateOnAnimation();
+                else lastAnim = 0;
+            }
             for (Stick st : layout.sticks) {
                 if (st.base != null) canvas.drawBitmap(st.base, null, toScreen(st.baseRect, frameStyle), paint);
                 float ax = st.cx + st.valueX * st.travel, ay = st.cy + st.valueY * st.travel;
@@ -565,15 +661,218 @@ public final class TugboatSkin {
             return null;
         }
 
-        private void send(Binding binding, boolean down, float value) {
-            if (binding == null || icv.getProfile() == null) return;
-            icv.handleInputEvent(binding, down, value);
+        // ---------------------------------------------------------- keys sent to the game
+
+        /** Presses or releases a key; a key held by two controls stays down until both let go. */
+        private void key(Binding binding, boolean down) {
+            Integer n = held.get(binding);
+            int count = n == null ? 0 : n;
+            if (down) {
+                if (count == 0) icv.handleInputEvent(binding, true, 0);
+                held.put(binding, count + 1);
+            }
+            else if (count > 0) {
+                if (count == 1) {
+                    icv.handleInputEvent(binding, false, 0);
+                    held.remove(binding);
+                }
+                else held.put(binding, count - 1);
+            }
         }
+
+        private void keys(Binding[] bindings, boolean down) {
+            if (bindings != null) for (Binding b : bindings) key(b, down);
+        }
+
+        /** Left stick: 8-way W A S D. */
+        private void moveKeys(int source, float vx, float vy) {
+            final float t = 0.35f;
+            boolean[] want = {vy < -t, vx > t, vy > t, vx < -t};
+            for (int i = 0; i < 4; i++) {
+                if (want[i] != moveDown[source][i]) {
+                    moveDown[source][i] = want[i];
+                    key(MOVE_KEYS[i], want[i]);
+                }
+            }
+        }
+
+        /** Right stick: camera keys I J K L, pulsed so a small push turns the camera slowly. */
+        private void cameraInput(int source, float vx, float vy) {
+            camX[source] = vx;
+            camY[source] = vy;
+            if (!camRunning && (vx != 0 || vy != 0)) {
+                camRunning = true;
+                handler.post(cameraLoop);
+            }
+        }
+
+        private static boolean pulse(float magnitude, int tick) {
+            if (magnitude < 0.15f) return false;
+            float duty = Math.min(1f, (magnitude - 0.15f) / 0.6f);
+            return Math.round(duty * 5) > tick % 5; // 5 x 20 ms slots per cycle
+        }
+
+        private final Runnable cameraLoop = new Runnable() {
+            @Override
+            public void run() {
+                float x = Math.abs(camX[TOUCH]) >= Math.abs(camX[PAD]) ? camX[TOUCH] : camX[PAD];
+                float y = Math.abs(camY[TOUCH]) >= Math.abs(camY[PAD]) ? camY[TOUCH] : camY[PAD];
+                camTick++;
+                boolean onX = pulse(Math.abs(x), camTick), onY = pulse(Math.abs(y), camTick + 2);
+                boolean[] want = {y < 0 && onY, x > 0 && onX, y > 0 && onY, x < 0 && onX};
+                for (int i = 0; i < 4; i++) {
+                    if (want[i] != camHeld[i]) {
+                        camHeld[i] = want[i];
+                        key(CAMERA_KEYS[i], want[i]);
+                    }
+                }
+                if (x == 0 && y == 0) camRunning = false;
+                else handler.postDelayed(this, 20);
+            }
+        };
+
+        /** D-pad: arrow keys (menus); up and down also turn the mouse wheel (camera zoom), repeating. */
+        private void dpad(int source, int dir, boolean down) {
+            if (dpadDown[source][dir] == down) return;
+            dpadDown[source][dir] = down;
+            key(DPAD_KEYS[dir], down);
+            if (down && (dir == 0 || dir == 2)) {
+                wheelNotch(dir);
+                if (!wheelRunning) {
+                    wheelRunning = true;
+                    handler.postDelayed(wheelLoop, 260);
+                }
+            }
+            invalidate();
+        }
+
+        private void wheelNotch(int dir) {
+            Binding wheel = dir == 0 ? Binding.MOUSE_SCROLL_UP : Binding.MOUSE_SCROLL_DOWN;
+            icv.handleInputEvent(wheel, true, 0);
+            icv.handleInputEvent(wheel, false, 0);
+        }
+
+        private final Runnable wheelLoop = new Runnable() {
+            @Override
+            public void run() {
+                boolean up = dpadDown[TOUCH][0] || dpadDown[PAD][0];
+                boolean down = dpadDown[TOUCH][2] || dpadDown[PAD][2];
+                if (up) wheelNotch(0);
+                if (down) wheelNotch(2);
+                if (up || down) handler.postDelayed(this, 140);
+                else wheelRunning = false;
+            }
+        };
+
+        /** Lets go of everything: touches, a real controller's held buttons, and every key. */
+        void releaseEverything() {
+            try {
+                releaseEverythingUnsafe();
+            }
+            catch (Exception e) {
+                Log.e(TAG, "release", e);
+            }
+        }
+
+        private void releaseEverythingUnsafe() {
+            releaseAll();
+            for (String id : padButtons) keys(BUTTON_KEYS.get(id), false);
+            padButtons.clear();
+            for (int src = 0; src < 2; src++) {
+                for (int i = 0; i < 4; i++) {
+                    dpadDown[src][i] = false;
+                    moveDown[src][i] = false;
+                }
+                camX[src] = 0;
+                camY[src] = 0;
+            }
+            for (int i = 0; i < 4; i++) camHeld[i] = false;
+            for (Binding b : new ArrayList<>(held.keySet())) icv.handleInputEvent(b, false, 0);
+            held.clear();
+        }
+
+        // ---------------------------------------------------------- a real controller
+
+        boolean physicalKey(KeyEvent event) {
+            if (!isGamepadDevice(event.getDevice())) return false;
+            String id = null;
+            int dir = -1;
+            switch (event.getKeyCode()) {
+                case KeyEvent.KEYCODE_BUTTON_A: id = "a"; break;
+                case KeyEvent.KEYCODE_BUTTON_B: id = "b"; break;
+                case KeyEvent.KEYCODE_BUTTON_X: id = "x"; break;
+                case KeyEvent.KEYCODE_BUTTON_Y: id = "y"; break;
+                case KeyEvent.KEYCODE_BUTTON_L1: id = "lb"; break;
+                case KeyEvent.KEYCODE_BUTTON_R1: id = "rb"; break;
+                case KeyEvent.KEYCODE_BUTTON_L2: id = "lt"; break;
+                case KeyEvent.KEYCODE_BUTTON_R2: id = "rt"; break;
+                case KeyEvent.KEYCODE_BUTTON_SELECT: id = "view"; break;
+                case KeyEvent.KEYCODE_BUTTON_START: id = "menu"; break;
+                case KeyEvent.KEYCODE_DPAD_UP: dir = 0; break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: dir = 1; break;
+                case KeyEvent.KEYCODE_DPAD_DOWN: dir = 2; break;
+                case KeyEvent.KEYCODE_DPAD_LEFT: dir = 3; break;
+                case KeyEvent.KEYCODE_BUTTON_THUMBL:
+                case KeyEvent.KEYCODE_BUTTON_THUMBR:
+                    return true; // the game has nothing on the stick clicks
+                default:
+                    return false; // Home / Guide still opens the menu
+            }
+            if (event.getAction() != KeyEvent.ACTION_DOWN && event.getAction() != KeyEvent.ACTION_UP) return true;
+            boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+            if (id != null) padButton(id, down);
+            else dpad(PAD, dir, down);
+            return true;
+        }
+
+        private void padButton(String id, boolean down) {
+            boolean was = padButtons.contains(id);
+            if (down == was) return;
+            if (down) padButtons.add(id);
+            else padButtons.remove(id);
+            keys(BUTTON_KEYS.get(id), down);
+        }
+
+        boolean physicalMotion(MotionEvent event) {
+            if ((event.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK) return false;
+            if (event.getActionMasked() != MotionEvent.ACTION_MOVE) return false;
+            InputDevice device = event.getDevice();
+            if (!isGamepadDevice(device)) return false;
+            boolean rxry = device.getMotionRange(MotionEvent.AXIS_Z) == null && device.getMotionRange(MotionEvent.AXIS_RX) != null;
+            float lx = deadzone(event.getAxisValue(MotionEvent.AXIS_X));
+            float ly = deadzone(event.getAxisValue(MotionEvent.AXIS_Y));
+            float rx = deadzone(event.getAxisValue(rxry ? MotionEvent.AXIS_RX : MotionEvent.AXIS_Z));
+            float ry = deadzone(event.getAxisValue(rxry ? MotionEvent.AXIS_RY : MotionEvent.AXIS_RZ));
+            float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X), hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+            float lt = Math.max(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE));
+            float rt = Math.max(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS));
+            moveKeys(PAD, lx, ly);
+            cameraInput(PAD, rx, ry);
+            if (device.getMotionRange(MotionEvent.AXIS_HAT_X) != null) {
+                dpad(PAD, 0, hy < -0.5f);
+                dpad(PAD, 1, hx > 0.5f);
+                dpad(PAD, 2, hy > 0.5f);
+                dpad(PAD, 3, hx < -0.5f);
+            }
+            if (device.getMotionRange(MotionEvent.AXIS_LTRIGGER) != null || device.getMotionRange(MotionEvent.AXIS_BRAKE) != null) {
+                padButton("lt", lt > 0.5f);
+            }
+            if (device.getMotionRange(MotionEvent.AXIS_RTRIGGER) != null || device.getMotionRange(MotionEvent.AXIS_GAS) != null) {
+                padButton("rt", rt > 0.5f);
+            }
+            return true;
+        }
+
+        private static float deadzone(float v) {
+            return Math.abs(v) < 0.12f ? 0 : v;
+        }
+
+        // ---------------------------------------------------------- touch
 
         private void press(Object target, int pointerId, float ax, float ay) {
             if (target instanceof Button) {
                 Button b = (Button) target;
-                if (b.downCount++ == 0) send(b.binding, true, 0);
+                if (b.downCount++ == 0) keys(BUTTON_KEYS.get(b.id), true);
             }
             else if (target instanceof Stick) {
                 Stick st = (Stick) target;
@@ -590,25 +889,20 @@ public final class TugboatSkin {
         private void release(Object target) {
             if (target instanceof Button) {
                 Button b = (Button) target;
-                if (b.downCount > 0 && --b.downCount == 0) send(b.binding, false, 0);
+                if (b.downCount > 0 && --b.downCount == 0) keys(BUTTON_KEYS.get(b.id), false);
             }
             else if (target instanceof Stick) {
                 Stick st = (Stick) target;
                 st.valueX = 0;
                 st.valueY = 0;
                 st.pointer = -1;
-                send(st.bindingX, false, 0);
-                send(st.bindingY, false, 0);
+                if (st.left) moveKeys(TOUCH, 0, 0);
+                else cameraInput(TOUCH, 0, 0);
             }
             else if (target instanceof DPad) {
                 DPad d = (DPad) target;
                 d.pointer = -1;
-                for (int i = 0; i < 4; i++) {
-                    if (d.down[i]) {
-                        d.down[i] = false;
-                        send(d.bindings[i], false, 0);
-                    }
-                }
+                for (int i = 0; i < 4; i++) dpad(TOUCH, i, false);
             }
         }
 
@@ -637,9 +931,8 @@ public final class TugboatSkin {
             }
             st.valueX = vx;
             st.valueY = vy;
-            // Winlator's convention (same as its own sticks): screen down is positive Y
-            send(st.bindingX, true, vx);
-            send(st.bindingY, true, vy);
+            if (st.left) moveKeys(TOUCH, vx, vy); // screen down is positive Y
+            else cameraInput(TOUCH, vx, vy);
         }
 
         private void moveDPad(DPad d, float ax, float ay) {
@@ -653,9 +946,8 @@ public final class TugboatSkin {
                 want[3] = angle > 112.5 || angle < -112.5;   // left
             }
             for (int i = 0; i < 4; i++) {
-                if (want[i] != d.down[i]) {
-                    d.down[i] = want[i];
-                    send(d.bindings[i], want[i], 0);
+                if (want[i] != dpadDown[TOUCH][i]) {
+                    dpad(TOUCH, i, want[i]);
                     if (want[i]) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                 }
             }
@@ -720,7 +1012,6 @@ public final class TugboatSkin {
                 JSONObject j = buttons.getJSONObject(i);
                 Button b = new Button();
                 b.id = j.getString("id");
-                b.binding = Binding.valueOf(j.getString("binding"));
                 b.hit = rect(j.getJSONArray("hit"));
                 b.pressed = bitmap(assets, j.getString("pressed"));
                 b.pressedAt = rect(j.getJSONArray("pressedAt"));
@@ -736,8 +1027,7 @@ public final class TugboatSkin {
                 st.travel = (float) j.getDouble("travel");
                 st.touchRadius = (float) j.getDouble("touchRadius");
                 st.fullTilt = (float) j.getDouble("fullTilt");
-                st.bindingX = Binding.valueOf(j.getString("bindingX"));
-                st.bindingY = Binding.valueOf(j.getString("bindingY"));
+                st.left = j.getString("bindingX").startsWith("GAMEPAD_LEFT");
                 st.cap = bitmap(assets, frameStyle ? j.getString("sprite") : j.getString("cap"));
                 if (!frameStyle) {
                     st.base = bitmap(assets, j.getString("base"));
@@ -752,8 +1042,14 @@ public final class TugboatSkin {
                 d.cx = (float) c.getDouble(0);
                 d.cy = (float) c.getDouble(1);
                 d.hitRadius = (float) dj.getDouble("hitRadius");
-                JSONArray bs = dj.getJSONArray("bindings");
-                for (int i = 0; i < 4; i++) d.bindings[i] = Binding.valueOf(bs.getString(i));
+                JSONArray arms = dj.optJSONArray("pressedArms");
+                if (arms != null) {
+                    for (int i = 0; i < 4 && i < arms.length(); i++) {
+                        JSONObject arm = arms.getJSONObject(i);
+                        d.arm[i] = bitmap(assets, arm.getString("file"));
+                        d.armRect[i] = rect(arm.getJSONArray("rect"));
+                    }
+                }
                 layout.dpad = d;
             }
             return layout;

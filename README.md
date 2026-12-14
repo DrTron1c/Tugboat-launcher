@@ -15,7 +15,8 @@ The app is [Winlator Cmod](https://github.com/coffincolors/winlator) (Wine + Box
   - **Standard**: the same art as separate buttons over a full-screen game,
   - **Classic**: Winlator's own on-screen gamepad,
   - **Off**: no touch controls,
-- Xbox controller emulation: the touch HUD and any real controller reach the game through XInput as an Xbox controller; when a real controller connects, the touch HUD turns off and the game goes full screen,
+- controls through the game's own keyboard bindings (read from its input setup), so they work whether or not the game sees a gamepad. The touch HUD and any real controller press: left stick W A S D, right stick I J K L (pulsed for slow turns), A Space + Enter (jump, confirm), B 1 + Right Ctrl (weapon swap, skip/back), X F + Z (attack), Y E + X (interact), LB/LT Q and RB/RT R (menu tabs), Menu Esc (pause), View Right Ctrl (skip/back), D-pad arrow keys with up/down also turning the mouse wheel (camera zoom). When a real controller connects, the touch HUD turns off and the game goes full screen,
+- a CRT screen filter that comes on with the Frame HUD,
 - a quick switch between the Turnip and Qualcomm GPU drivers,
 - the full Winlator settings under *Advanced settings*.
 

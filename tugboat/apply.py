@@ -127,6 +127,15 @@ xsd = must_sub(r"(\n(\s*)case R\.id\.main_menu_input_controls:)",
                xsd, "HUD style menu handler", count=1)
 write(xsd_path, xsd)
 
+# a real controller's buttons and sticks become the game's keys (the HUD's mapping) before Winlator sees them
+xsd = must_sub(r"(\n[ \t]*public boolean dispatchKeyEvent\(KeyEvent event\) \{)",
+               r"\1\n        if (com.winlator.cmod.tugboat.TugboatSkin.onPhysicalKey(event)) return true;",
+               xsd, "controller keys hook", count=1)
+xsd = must_sub(r"(\n[ \t]*public boolean dispatchGenericMotionEvent\(MotionEvent event\) \{)",
+               r"\1\n        if (com.winlator.cmod.tugboat.TugboatSkin.onPhysicalMotion(event)) return true;",
+               xsd, "controller sticks hook", count=1)
+write(xsd_path, xsd)
+
 icv_path = os.path.join(main, "java", "com", "winlator", "cmod", "widget", "InputControlsView.java")
 icv = read(icv_path)
 icv = must_sub(r"(protected synchronized void onDraw\(Canvas canvas\) \{)",

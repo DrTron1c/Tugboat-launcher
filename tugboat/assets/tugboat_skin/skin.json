@@ -216,16 +216,49 @@
     440.5
    ],
    "hitRadius": 146.32,
-   "sprite": "dpad_up.webp",
-   "pivot": [
-    133.1465741543799,
-    189.08205430932705
-   ],
    "bindings": [
     "GAMEPAD_DPAD_UP",
     "GAMEPAD_DPAD_RIGHT",
     "GAMEPAD_DPAD_DOWN",
     "GAMEPAD_DPAD_LEFT"
+   ],
+   "pressedArms": [
+    {
+     "file": "dpad_frame_up.webp",
+     "rect": [
+      157,
+      317,
+      267,
+      447
+     ]
+    },
+    {
+     "file": "dpad_frame_right.webp",
+     "rect": [
+      208,
+      386,
+      337,
+      499
+     ]
+    },
+    {
+     "file": "dpad_frame_down.webp",
+     "rect": [
+      157,
+      437,
+      269,
+      564
+     ]
+    },
+    {
+     "file": "dpad_frame_left.webp",
+     "rect": [
+      89,
+      386,
+      217,
+      499
+     ]
+    }
    ]
   }
  },
@@ -572,20 +605,49 @@
     303,
     619
    ],
-   "sprite": "dpad_up.webp",
-   "spriteScale": [
-    0.9745762711864406,
-    0.9872340425531915
-   ],
-   "pivot": [
-    133.1465741543799,
-    189.08205430932705
-   ],
    "bindings": [
     "GAMEPAD_DPAD_UP",
     "GAMEPAD_DPAD_RIGHT",
     "GAMEPAD_DPAD_DOWN",
     "GAMEPAD_DPAD_LEFT"
+   ],
+   "pressedArms": [
+    {
+     "file": "dpad_std_up.webp",
+     "rect": [
+      132,
+      381,
+      244,
+      507
+     ]
+    },
+    {
+     "file": "dpad_std_right.webp",
+     "rect": [
+      183,
+      445,
+      309,
+      561
+     ]
+    },
+    {
+     "file": "dpad_std_down.webp",
+     "rect": [
+      132,
+      498,
+      244,
+      625
+     ]
+    },
+    {
+     "file": "dpad_std_left.webp",
+     "rect": [
+      67,
+      446,
+      192,
+      560
+     ]
+    }
    ]
   }
  }
