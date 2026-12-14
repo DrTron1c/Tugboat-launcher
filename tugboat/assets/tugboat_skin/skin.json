@@ -1,0 +1,592 @@
+{
+ "size": [
+  1536,
+  1024
+ ],
+ "game": [
+  362,
+  210,
+  1170,
+  879
+ ],
+ "frame": {
+  "buttons": [
+   {
+    "id": "lb",
+    "binding": "GAMEPAD_BUTTON_L1",
+    "hit": [
+     83,
+     38,
+     313,
+     170
+    ],
+    "pressed": "pressed_lb.webp",
+    "pressedAt": [
+     78,
+     36,
+     316,
+     176
+    ]
+   },
+   {
+    "id": "lt",
+    "binding": "GAMEPAD_BUTTON_L2",
+    "hit": [
+     87,
+     156,
+     300,
+     281
+    ],
+    "pressed": "pressed_lt.webp",
+    "pressedAt": [
+     82,
+     151,
+     303,
+     284
+    ]
+   },
+   {
+    "id": "view",
+    "binding": "GAMEPAD_BUTTON_SELECT",
+    "hit": [
+     322,
+     62,
+     443,
+     175
+    ],
+    "pressed": "pressed_view.webp",
+    "pressedAt": [
+     317,
+     57,
+     446,
+     178
+    ]
+   },
+   {
+    "id": "menu",
+    "binding": "GAMEPAD_BUTTON_START",
+    "hit": [
+     1091,
+     61,
+     1214,
+     175
+    ],
+    "pressed": "pressed_menu.webp",
+    "pressedAt": [
+     1086,
+     57,
+     1217,
+     179
+    ]
+   },
+   {
+    "id": "rb",
+    "binding": "GAMEPAD_BUTTON_R1",
+    "hit": [
+     1222,
+     38,
+     1454,
+     170
+    ],
+    "pressed": "pressed_rb.webp",
+    "pressedAt": [
+     1218,
+     36,
+     1458,
+     176
+    ]
+   },
+   {
+    "id": "rt",
+    "binding": "GAMEPAD_BUTTON_R2",
+    "hit": [
+     1232,
+     156,
+     1446,
+     282
+    ],
+    "pressed": "pressed_rt.webp",
+    "pressedAt": [
+     1232,
+     151,
+     1454,
+     285
+    ]
+   },
+   {
+    "id": "y",
+    "binding": "GAMEPAD_BUTTON_Y",
+    "hit": [
+     1262,
+     294,
+     1392,
+     419
+    ],
+    "pressed": "pressed_y.webp",
+    "pressedAt": [
+     1257,
+     291,
+     1395,
+     424
+    ]
+   },
+   {
+    "id": "x",
+    "binding": "GAMEPAD_BUTTON_X",
+    "hit": [
+     1184,
+     378,
+     1312,
+     504
+    ],
+    "pressed": "pressed_x.webp",
+    "pressedAt": [
+     1180,
+     375,
+     1316,
+     509
+    ]
+   },
+   {
+    "id": "b",
+    "binding": "GAMEPAD_BUTTON_B",
+    "hit": [
+     1338,
+     377,
+     1467,
+     504
+    ],
+    "pressed": "pressed_b.webp",
+    "pressedAt": [
+     1334,
+     374,
+     1471,
+     509
+    ]
+   },
+   {
+    "id": "a",
+    "binding": "GAMEPAD_BUTTON_A",
+    "hit": [
+     1260,
+     461,
+     1390,
+     586
+    ],
+    "pressed": "pressed_a.webp",
+    "pressedAt": [
+     1256,
+     458,
+     1394,
+     591
+    ]
+   }
+  ],
+  "sticks": [
+   {
+    "center": [
+     214,
+     721
+    ],
+    "sprite": "stick.webp",
+    "radius": 105.5,
+    "travel": 42,
+    "touchRadius": 175,
+    "fullTilt": 95,
+    "bindingX": "GAMEPAD_LEFT_THUMB_RIGHT",
+    "bindingY": "GAMEPAD_LEFT_THUMB_DOWN"
+   },
+   {
+    "center": [
+     1321,
+     724
+    ],
+    "sprite": "stick.webp",
+    "radius": 105.5,
+    "travel": 42,
+    "touchRadius": 175,
+    "fullTilt": 95,
+    "bindingX": "GAMEPAD_RIGHT_THUMB_RIGHT",
+    "bindingY": "GAMEPAD_RIGHT_THUMB_DOWN"
+   }
+  ],
+  "dpad": {
+   "center": [
+    213.0,
+    440.5
+   ],
+   "hitRadius": 146.32,
+   "sprite": "dpad_up.webp",
+   "pivot": [
+    133.1465741543799,
+    189.08205430932705
+   ],
+   "bindings": [
+    "GAMEPAD_DPAD_UP",
+    "GAMEPAD_DPAD_RIGHT",
+    "GAMEPAD_DPAD_DOWN",
+    "GAMEPAD_DPAD_LEFT"
+   ]
+  }
+ },
+ "standard": {
+  "sprites": [
+   {
+    "file": "std_lb_lt.webp",
+    "rect": [
+     34,
+     39,
+     310,
+     343
+    ]
+   },
+   {
+    "file": "std_view.webp",
+    "rect": [
+     422,
+     61,
+     591,
+     220
+    ]
+   },
+   {
+    "file": "std_menu.webp",
+    "rect": [
+     938,
+     61,
+     1107,
+     220
+    ]
+   },
+   {
+    "file": "std_rb_rt.webp",
+    "rect": [
+     1220,
+     37,
+     1501,
+     341
+    ]
+   },
+   {
+    "file": "std_dpad.webp",
+    "rect": [
+     28,
+     344,
+     344,
+     664
+    ]
+   },
+   {
+    "file": "std_abxy.webp",
+    "rect": [
+     1152,
+     335,
+     1511,
+     676
+    ]
+   }
+  ],
+  "buttons": [
+   {
+    "id": "lb",
+    "binding": "GAMEPAD_BUTTON_L1",
+    "rect": [
+     80,
+     93,
+     273,
+     185
+    ],
+    "hit": [
+     66,
+     79,
+     287,
+     199
+    ],
+    "pressed": "std_pressed_lb.webp",
+    "pressedAt": [
+     72,
+     85,
+     281,
+     193
+    ]
+   },
+   {
+    "id": "lt",
+    "binding": "GAMEPAD_BUTTON_L2",
+    "rect": [
+     95,
+     232,
+     251,
+     305
+    ],
+    "hit": [
+     81,
+     218,
+     265,
+     319
+    ],
+    "pressed": "std_pressed_lt.webp",
+    "pressedAt": [
+     87,
+     224,
+     259,
+     313
+    ]
+   },
+   {
+    "id": "view",
+    "binding": "GAMEPAD_BUTTON_SELECT",
+    "rect": [
+     461,
+     97,
+     554,
+     184
+    ],
+    "hit": [
+     447,
+     83,
+     568,
+     198
+    ],
+    "pressed": "std_pressed_view.webp",
+    "pressedAt": [
+     453,
+     89,
+     562,
+     192
+    ]
+   },
+   {
+    "id": "menu",
+    "binding": "GAMEPAD_BUTTON_START",
+    "rect": [
+     977,
+     98,
+     1068,
+     184
+    ],
+    "hit": [
+     963,
+     84,
+     1082,
+     198
+    ],
+    "pressed": "std_pressed_menu.webp",
+    "pressedAt": [
+     969,
+     90,
+     1076,
+     192
+    ]
+   },
+   {
+    "id": "rb",
+    "binding": "GAMEPAD_BUTTON_R1",
+    "rect": [
+     1264,
+     94,
+     1456,
+     185
+    ],
+    "hit": [
+     1250,
+     80,
+     1470,
+     199
+    ],
+    "pressed": "std_pressed_rb.webp",
+    "pressedAt": [
+     1256,
+     86,
+     1464,
+     193
+    ]
+   },
+   {
+    "id": "rt",
+    "binding": "GAMEPAD_BUTTON_R2",
+    "rect": [
+     1285,
+     230,
+     1430,
+     305
+    ],
+    "hit": [
+     1271,
+     216,
+     1444,
+     319
+    ],
+    "pressed": "std_pressed_rt.webp",
+    "pressedAt": [
+     1277,
+     222,
+     1438,
+     313
+    ]
+   },
+   {
+    "id": "y",
+    "binding": "GAMEPAD_BUTTON_Y",
+    "rect": [
+     1286,
+     374,
+     1382,
+     468
+    ],
+    "hit": [
+     1272,
+     360,
+     1396,
+     482
+    ],
+    "pressed": "std_pressed_y.webp",
+    "pressedAt": [
+     1278,
+     366,
+     1390,
+     476
+    ]
+   },
+   {
+    "id": "x",
+    "binding": "GAMEPAD_BUTTON_X",
+    "rect": [
+     1199,
+     456,
+     1299,
+     552
+    ],
+    "hit": [
+     1185,
+     442,
+     1313,
+     566
+    ],
+    "pressed": "std_pressed_x.webp",
+    "pressedAt": [
+     1191,
+     448,
+     1307,
+     560
+    ]
+   },
+   {
+    "id": "b",
+    "binding": "GAMEPAD_BUTTON_B",
+    "rect": [
+     1368,
+     456,
+     1468,
+     553
+    ],
+    "hit": [
+     1354,
+     442,
+     1482,
+     567
+    ],
+    "pressed": "std_pressed_b.webp",
+    "pressedAt": [
+     1360,
+     448,
+     1476,
+     561
+    ]
+   },
+   {
+    "id": "a",
+    "binding": "GAMEPAD_BUTTON_A",
+    "rect": [
+     1283,
+     544,
+     1384,
+     640
+    ],
+    "hit": [
+     1269,
+     530,
+     1398,
+     654
+    ],
+    "pressed": "std_pressed_a.webp",
+    "pressedAt": [
+     1275,
+     536,
+     1392,
+     648
+    ]
+   }
+  ],
+  "sticks": [
+   {
+    "base": "std_lstick.webp",
+    "baseRect": [
+     24,
+     670,
+     369,
+     1008
+    ],
+    "cap": "std_lstick_cap.webp",
+    "center": [
+     198.93251280356847,
+     842.411806817556
+    ],
+    "radius": 116.0,
+    "travel": 40,
+    "touchRadius": 185,
+    "fullTilt": 95,
+    "bindingX": "GAMEPAD_LEFT_THUMB_RIGHT",
+    "bindingY": "GAMEPAD_LEFT_THUMB_DOWN"
+   },
+   {
+    "base": "std_rstick.webp",
+    "baseRect": [
+     1160,
+     677,
+     1508,
+     1008
+    ],
+    "cap": "std_rstick_cap.webp",
+    "center": [
+     1334.361926404556,
+     842.6827565436425
+    ],
+    "radius": 115.5,
+    "travel": 40,
+    "touchRadius": 185,
+    "fullTilt": 95,
+    "bindingX": "GAMEPAD_RIGHT_THUMB_RIGHT",
+    "bindingY": "GAMEPAD_RIGHT_THUMB_DOWN"
+   }
+  ],
+  "dpad": {
+   "center": [
+    188.0,
+    503.0
+   ],
+   "hitRadius": 143.84,
+   "rect": [
+    73,
+    387,
+    303,
+    619
+   ],
+   "sprite": "dpad_up.webp",
+   "spriteScale": [
+    0.9745762711864406,
+    0.9872340425531915
+   ],
+   "pivot": [
+    133.1465741543799,
+    189.08205430932705
+   ],
+   "bindings": [
+    "GAMEPAD_DPAD_UP",
+    "GAMEPAD_DPAD_RIGHT",
+    "GAMEPAD_DPAD_DOWN",
+    "GAMEPAD_DPAD_LEFT"
+   ]
+  }
+ }
+}

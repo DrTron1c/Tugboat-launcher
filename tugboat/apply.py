@@ -102,7 +102,43 @@ renderer = must_sub(
     renderer, "GLRenderer.renderDrawable flicker fix", count=1)
 write(renderer_path, renderer)
 
-# 6. Version and signing
+# 6. Touch HUD skin (TugboatSkin): hook it into the game screen, let it show/hide the virtual
+#    gamepad, keep Winlator's own overlay out of the way while it is up, and add "HUD style"
+#    to the in-game pull-out menu.
+xsd_path = os.path.join(main, "java", "com", "winlator", "cmod", "XServerDisplayActivity.java")
+xsd = read(xsd_path)
+xsd = must_sub(r"private void showInputControls\(ControlsProfile profile\)", "public void showInputControls(ControlsProfile profile)",
+               xsd, "showInputControls public", count=1)
+xsd = must_sub(r"private void hideInputControls\(\)", "public void hideInputControls()", xsd, "hideInputControls public", count=1)
+xsd = must_sub(r"(\n(\s*)rootView\.addView\(inputControlsView\);\n)",
+               r"\1\2com.winlator.cmod.tugboat.TugboatSkin.install(this, rootView, xServerView, touchpadView, inputControlsView);\n",
+               xsd, "TugboatSkin.install hook", count=1)
+xsd = must_sub(r"(\n(\s*)case R\.id\.main_menu_input_controls:)",
+               r"\n\2case R.id.main_menu_tugboat_hud:\n\2    com.winlator.cmod.tugboat.TugboatSkin.showHudPicker(this);\n"
+               r"\2    drawerLayout.closeDrawers();\n\2    return true;\n\1",
+               xsd, "HUD style menu handler", count=1)
+write(xsd_path, xsd)
+
+icv_path = os.path.join(main, "java", "com", "winlator", "cmod", "widget", "InputControlsView.java")
+icv = read(icv_path)
+icv = must_sub(r"(protected synchronized void onDraw\(Canvas canvas\) \{)",
+               r"\1\n        if (com.winlator.cmod.tugboat.TugboatSkin.hidesClassic(this)) return;",
+               icv, "InputControlsView.onDraw skip", count=1)
+icv = must_sub(r"(public boolean onTouchEvent\(MotionEvent event\) \{)",
+               r"\1\n        if (!editMode && com.winlator.cmod.tugboat.TugboatSkin.hidesClassic(this)) return false;",
+               icv, "InputControlsView.onTouchEvent skip", count=1)
+write(icv_path, icv)
+
+menu_path = os.path.join(main, "res", "menu", "xserver_menu.xml")
+menu = read(menu_path)
+# top level (next to Keyboard), so it is always on show, not folded away in a section
+menu = must_sub(r"(\n([ \t]*)<!-- ===== INPUT ===== -->)",
+                r'\n\2<item\n\2    android:id="@+id/main_menu_tugboat_hud"\n\2    android:title="HUD style"\n'
+                r'\2    android:icon="@drawable/icon_gamepad" />\n\1',
+                menu, "HUD style menu item", count=1)
+write(menu_path, menu)
+
+# 7. Version and signing
 gradle_path = os.path.join(app, "build.gradle")
 gradle = read(gradle_path)
 gradle = must_sub(r"versionCode\s+\d+", f"versionCode {100 + build}", gradle, "versionCode", count=1)

@@ -10,7 +10,12 @@ The app is [Winlator Cmod](https://github.com/coffincolors/winlator) (Wine + Box
 
 - a Tugboat home screen that imports the game and starts it straight away,
 - a Windows container tuned for this game (Unity 6, Direct3D 11): DXVK 2.4.1 GPL-async, Turnip, render size matched to your screen,
-- a touch gamepad layout (left stick to move, swipe area for the camera, ABXY, bumpers, triggers, Start/Back),
+- a custom touch HUD in four styles, switchable from the home screen or the in-game pull-out menu (*HUD style*):
+  - **Frame**: the game plays inside the window of the HUD art; buttons, triggers and the D-pad show pressed art, and the sticks move over their wells,
+  - **Standard**: the same art as separate buttons over a full-screen game,
+  - **Classic**: Winlator's own on-screen gamepad,
+  - **Off**: no touch controls,
+- Xbox controller emulation: the touch HUD and any real controller reach the game through XInput as an Xbox controller; when a real controller connects, the touch HUD turns off and the game goes full screen,
 - a quick switch between the Turnip and Qualcomm GPU drivers,
 - the full Winlator settings under *Advanced settings*.
 
@@ -21,6 +26,10 @@ The package name stays `com.winlator.cmod` because Winlator's system image depen
 `.github/workflows/build.yml` fetches the pinned Cmod source, adds the system image from Cmod's release APK, applies `tugboat/apply.py`, builds and signs the APK, and publishes it as the `latest` release.
 
 `signing/tugboat.jks` is a public signing key so updates install over each other (password `tugboat-launcher`). Anyone could sign with it: set `TUGBOAT_KEYSTORE` / `TUGBOAT_KEYSTORE_PASSWORD` in the workflow to use a private key.
+
+## HUD art
+
+`skin-src/` has the source images and `make_skin.py`, which cuts them into the HUD sprites and layout in `tugboat/assets/tugboat_skin/` (`python3 make_skin.py`, needs OpenCV and NumPy).
 
 ## Credits
 

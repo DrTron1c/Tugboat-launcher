@@ -40,6 +40,7 @@ import com.winlator.cmod.container.Container;
 import com.winlator.cmod.container.ContainerManager;
 import com.winlator.cmod.contents.ContentsManager;
 import com.winlator.cmod.core.FileUtils;
+import com.winlator.cmod.winhandler.WinHandler;
 import com.winlator.cmod.xenvironment.ImageFs;
 import com.winlator.cmod.xenvironment.ImageFsInstaller;
 
@@ -81,6 +82,7 @@ public class TugboatActivity extends AppCompatActivity {
     private Button modeButton;
     private Button updateButton;
     private Button flickerButton;
+    private Button hudButton;
     private TextView subtitleView;
     private TugboatUpdater.Release releaseAwaitingPermission;
     private Runnable afterReleaseAwaitingPermission;
@@ -261,6 +263,7 @@ public class TugboatActivity extends AppCompatActivity {
         String escapedPath = windowsPath.replace("\\", "\\\\\\\\");
         String workingDir = home + "/.wine/dosdevices/c:/Games/" + TugboatConfig.GAME_FOLDER;
 
+        int[] size = TugboatSkin.launchRenderSize(this);
         String content = "[Desktop Entry]\n"
                 + "Name=" + TugboatConfig.SHORTCUT_NAME + "\n"
                 + "Exec=env WINEPREFIX=\"" + winePrefix + "\" wine " + escapedPath + "\n"
@@ -271,11 +274,14 @@ public class TugboatActivity extends AppCompatActivity {
                 + "StartupWMClass=" + TugboatConfig.GAME_EXE.toLowerCase() + "\n\n"
                 + "[Extra Data]\n"
                 + "controlsProfile=" + TugboatConfig.CONTROLS_PROFILE_ID + "\n"
-                + "execArgs=" + TugboatConfig.execArgs(this) + (stableMode() ? " -force-gfx-direct" : "") + "\n"
+                + "screenSize=" + size[0] + "x" + size[1] + "\n"
+                + "execArgs=" + TugboatConfig.execArgs(size) + (stableMode() ? " -force-gfx-direct" : "") + "\n"
                 + (stableMode() ? "box64Preset=STABILITY\n" : "")
                 + (stableMode() ? "graphicsDriverConfig=" + stableDriverConfig() + "\n" : "")
                 + "envVars=" + TugboatConfig.turnipDebug(flickerFix()) + "\n"
-                + "disableXinput=0\n";
+                + "disableXinput=0\n"
+                // XInput: the touch HUD and any real controller reach the game as an Xbox controller
+                + "inputType=" + WinHandler.FLAG_INPUT_TYPE_XINPUT + "\n";
         FileUtils.writeString(shortcutFile(), content);
     }
 
@@ -573,6 +579,27 @@ public class TugboatActivity extends AppCompatActivity {
         }
     }
 
+    private void pickHud() {
+        new AlertDialog.Builder(this)
+                .setTitle("Touch HUD")
+                .setSingleChoiceItems(TugboatSkin.HUD_NAMES, TugboatSkin.hudStyle(this), (dialog, which) -> {
+                    dialog.dismiss();
+                    TugboatSkin.setHudStyle(this, which);
+                    if (container != null && isGameInstalled()) writeShortcut();
+                    updateHudButton();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void updateHudButton() {
+        if (hudButton != null) {
+            String name = TugboatSkin.HUD_NAMES[TugboatSkin.hudStyle(this)];
+            int cut = name.indexOf(" (");
+            hudButton.setText("Touch HUD: " + (cut > 0 ? name.substring(0, cut) : name) + " (tap to change)");
+        }
+    }
+
     private boolean stableMode() {
         return prefs().getBoolean(PREF_STABLE_MODE, false);
     }
@@ -620,6 +647,8 @@ public class TugboatActivity extends AppCompatActivity {
         driverButton.setVisibility(play ? View.VISIBLE : View.GONE);
         modeButton.setVisibility(play ? View.VISIBLE : View.GONE);
         flickerButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        hudButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        updateHudButton();
         advancedButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
         updateButton.setVisibility(advanced ? View.VISIBLE : View.GONE);
     }
@@ -695,6 +724,8 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(modeButton);
         flickerButton = makeButton("Flicker fix", 0xFF3B4A5C, v -> toggleFlickerFix());
         root.addView(flickerButton);
+        hudButton = makeButton("Touch HUD", 0xFF3B4A5C, v -> pickHud());
+        root.addView(hudButton);
         updateButton = makeButton("Check for updates", 0xFF3B4A5C, v -> checkForUpdate(false, null));
         root.addView(updateButton);
         advancedButton = makeButton("Advanced settings", 0xFF3B4A5C, v -> startActivity(new Intent(this, MainActivity.class)));

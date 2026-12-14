@@ -1,0 +1,740 @@
+package com.winlator.cmod.tugboat;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.hardware.input.InputManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.util.SparseArray;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.InputDevice;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
+import androidx.preference.PreferenceManager;
+
+import com.winlator.cmod.XServerDisplayActivity;
+import com.winlator.cmod.inputcontrols.Binding;
+import com.winlator.cmod.inputcontrols.ControllerManager;
+import com.winlator.cmod.inputcontrols.ControlsProfile;
+import com.winlator.cmod.inputcontrols.InputControlsManager;
+import com.winlator.cmod.widget.InputControlsView;
+import com.winlator.cmod.winhandler.WinHandler;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Tugboat's touch HUD, drawn from the user's art (assets/tugboat_skin).
+ *
+ * HUD styles: Frame (the game sits in the frame's window), Standard (separate buttons over a
+ * full-screen game), Classic (Winlator's own buttons) and Off. Every style but Off drives
+ * Winlator's virtual gamepad, which Wine's XInput layer shows to the game as an Xbox controller.
+ * When a physical controller is connected the touch HUD switches off and the game fills the
+ * screen; it comes back when the controller disconnects.
+ */
+public final class TugboatSkin {
+    private static final String TAG = "TugboatSkin";
+    public static final int HUD_FRAME = 0;
+    public static final int HUD_STANDARD = 1;
+    public static final int HUD_CLASSIC = 2;
+    public static final int HUD_OFF = 3;
+    public static final String PREF_HUD = "tugboat_hud";
+    public static final String[] HUD_NAMES = {
+            "Frame (game in the middle)",
+            "Standard (buttons over the game)",
+            "Classic (Winlator buttons)",
+            "Off (no touch controls)"
+    };
+    /** Width / height of the frame art's game window (see skin.json "game"). */
+    public static final float FRAME_WINDOW_ASPECT = 808f / 669f;
+
+    private static HudView current;
+
+    private TugboatSkin() {}
+
+    public static int hudStyle(Context context) {
+        int mode = PreferenceManager.getDefaultSharedPreferences(context).getInt(PREF_HUD, HUD_FRAME);
+        return mode < HUD_FRAME || mode > HUD_OFF ? HUD_FRAME : mode;
+    }
+
+    public static void setHudStyle(Context context, int mode) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit().putInt(PREF_HUD, mode).apply();
+    }
+
+    /** The first connected game controller (not the phone's own buttons), or null. */
+    public static InputDevice physicalController() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice device = InputDevice.getDevice(id);
+            if (device == null || device.isVirtual()) continue;
+            if (ControllerManager.isGameController(device)) return device;
+        }
+        return null;
+    }
+
+    public static boolean hasPhysicalController() {
+        return physicalController() != null;
+    }
+
+    /** Game resolution for a launch: the frame's window shape in Frame style, else the screen's. */
+    public static int[] launchRenderSize(android.app.Activity activity) {
+        if (hudStyle(activity) == HUD_FRAME && !hasPhysicalController()) {
+            int height = 720;
+            int width = Math.round(height * FRAME_WINDOW_ASPECT);
+            if (width % 2 != 0) width++;
+            return new int[]{width, height};
+        }
+        return TugboatConfig.renderSize(activity);
+    }
+
+    /** Winlator's own overlay stays out of the way (no drawing, no touches) while the skin is up. */
+    public static boolean hidesClassic(InputControlsView view) {
+        HudView hud = current;
+        return hud != null && hud.icv == view && hud.skinActive();
+    }
+
+    public static void install(XServerDisplayActivity activity, FrameLayout root, View xServerView, View touchpadView, InputControlsView icv) {
+        try {
+            HudView hud = new HudView(activity, xServerView, touchpadView, icv);
+            root.addView(hud, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            current = hud;
+            hud.start();
+        }
+        catch (Exception e) {
+            Log.e(TAG, "HUD skin unavailable", e);
+        }
+    }
+
+    /** "HUD style" in the in-game pull-out menu. */
+    public static void showHudPicker(XServerDisplayActivity activity) {
+        int mode = hudStyle(activity);
+        new AlertDialog.Builder(activity)
+                .setTitle("HUD style")
+                .setSingleChoiceItems(HUD_NAMES, mode, (dialog, which) -> {
+                    dialog.dismiss();
+                    int before = hudStyle(activity);
+                    setHudStyle(activity, which);
+                    HudView hud = current;
+                    if (hud != null) hud.applyStyle();
+                    if ((before == HUD_FRAME) != (which == HUD_FRAME)) {
+                        Toast.makeText(activity, "Restart the game from the Tugboat screen so the picture fits this HUD style.",
+                                Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    // ================================================================= the view
+
+    private static final class Button {
+        String id;
+        Binding binding;
+        RectF hit;
+        RectF pressedAt;
+        Bitmap pressed;
+        int downCount;
+    }
+
+    private static final class Stick {
+        float cx, cy, travel, touchRadius, fullTilt;
+        Binding bindingX, bindingY;
+        Bitmap cap;
+        Bitmap base;
+        RectF baseRect;
+        float valueX, valueY;
+        int pointer = -1;
+    }
+
+    private static final class DPad {
+        float cx, cy, hitRadius, pivotX, pivotY, scaleX = 1, scaleY = 1;
+        Bitmap sprite;
+        Binding[] bindings = new Binding[4];
+        boolean[] down = new boolean[4];
+        int pointer = -1;
+    }
+
+    private static final class Layout {
+        final List<Button> buttons = new ArrayList<>();
+        final List<Stick> sticks = new ArrayList<>();
+        final List<Bitmap> sprites = new ArrayList<>();
+        final List<RectF> spriteRects = new ArrayList<>();
+        DPad dpad;
+    }
+
+    @SuppressLint("ViewConstructor")
+    private static final class HudView extends View {
+        private static final float ART_W = 1536f;
+        private static final float ART_H = 1024f;
+
+        final XServerDisplayActivity activity;
+        final View xServerView;
+        final View touchpadView;
+        final InputControlsView icv;
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        final Paint black = new Paint();
+        final Map<String, Bitmap> bitmaps = new HashMap<>();
+        Bitmap frame;
+        RectF gameWindow;
+        Layout frameLayout;
+        Layout standardLayout;
+        ControlsProfile profile;
+        boolean controllerConnected;
+        final SparseArray<Object> pointers = new SparseArray<>();
+        private InputManager inputManager;
+
+        private final InputManager.InputDeviceListener deviceListener = new InputManager.InputDeviceListener() {
+            @Override public void onInputDeviceAdded(int deviceId) { onDevicesChanged(); }
+            @Override public void onInputDeviceRemoved(int deviceId) { onDevicesChanged(); }
+            @Override public void onInputDeviceChanged(int deviceId) { onDevicesChanged(); }
+        };
+
+        private final Runnable syncLoop = new Runnable() {
+            @Override
+            public void run() {
+                syncLayout();
+                handler.postDelayed(this, 500);
+            }
+        };
+
+        HudView(XServerDisplayActivity activity, View xServerView, View touchpadView, InputControlsView icv) throws IOException {
+            super(activity);
+            this.activity = activity;
+            this.xServerView = xServerView;
+            this.touchpadView = touchpadView;
+            this.icv = icv;
+            black.setColor(Color.BLACK);
+            setWillNotDraw(false);
+            setHapticFeedbackEnabled(true);
+            loadSkin(activity.getAssets());
+        }
+
+        void start() {
+            controllerConnected = hasPhysicalController();
+            inputManager = (InputManager) activity.getSystemService(Context.INPUT_SERVICE);
+            if (inputManager != null) inputManager.registerInputDeviceListener(deviceListener, handler);
+            // after XServerDisplayActivity has shown the shortcut's controls profile
+            handler.postDelayed(this::applyStyle, 800);
+            handler.postDelayed(syncLoop, 1000);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            handler.removeCallbacksAndMessages(null);
+            if (inputManager != null) inputManager.unregisterInputDeviceListener(deviceListener);
+            if (current == this) current = null;
+        }
+
+        private void onDevicesChanged() {
+            boolean now = hasPhysicalController();
+            if (now == controllerConnected) return;
+            controllerConnected = now;
+            releaseAll();
+            applyStyle();
+            Toast.makeText(activity, now ? "Controller connected: touch controls off, full screen" : "Controller disconnected: touch controls back on",
+                    Toast.LENGTH_SHORT).show();
+        }
+
+        int effectiveStyle() {
+            return controllerConnected ? HUD_OFF : hudStyle(activity);
+        }
+
+        boolean skinActive() {
+            int style = effectiveStyle();
+            if (style != HUD_FRAME && style != HUD_STANDARD) return false;
+            ControlsProfile p = icv.getProfile();
+            return icv.getVisibility() == View.VISIBLE && p != null && p.id == TugboatConfig.CONTROLS_PROFILE_ID;
+        }
+
+        private ControlsProfile tugboatProfile() {
+            ControlsProfile p = icv.getProfile();
+            if (p != null && p.id == TugboatConfig.CONTROLS_PROFILE_ID) profile = p;
+            if (profile == null) profile = new InputControlsManager(activity).getProfile(TugboatConfig.CONTROLS_PROFILE_ID);
+            return profile;
+        }
+
+        /** Shows or hides the virtual gamepad for the current style and controller state. */
+        void applyStyle() {
+            try {
+                int style = effectiveStyle();
+                if (style == HUD_OFF) {
+                    releaseAll();
+                    if (icv.getProfile() != null || icv.getVisibility() == View.VISIBLE) activity.hideInputControls();
+                    InputDevice pad = controllerConnected ? physicalController() : null;
+                    if (pad != null) {
+                        // the real controller becomes player 1 (an Xbox pad to the game, through XInput)
+                        ControllerManager manager = ControllerManager.getInstance();
+                        manager.scanForDevices();
+                        if (manager.getAssignedDeviceForSlot(0) == null) manager.assignDeviceToSlot(0, pad);
+                        manager.setSlotEnabled(0, true);
+                    }
+                }
+                else {
+                    ControlsProfile p = tugboatProfile();
+                    ControlsProfile shown = icv.getProfile();
+                    if (p != null && (shown == null || shown.id != p.id || icv.getVisibility() != View.VISIBLE)) {
+                        activity.showInputControls(p);
+                    }
+                }
+                WinHandler winHandler = activity.getWinHandler();
+                if (winHandler != null) winHandler.refreshControllerMappings();
+            }
+            catch (Exception e) {
+                Log.e(TAG, "applyStyle", e);
+            }
+            syncLayout();
+            icv.invalidate();
+            invalidate();
+        }
+
+        /** Game view size and HUD visibility follow the current style. */
+        void syncLayout() {
+            boolean active = skinActive();
+            if (!active && !pointersEmpty()) releaseAll();
+            setVisibility(active ? View.VISIBLE : View.GONE);
+            if (getWidth() == 0) return;
+            int w, h, left, top;
+            if (active && effectiveStyle() == HUD_FRAME) {
+                RectF r = toScreenFrame(gameWindow);
+                left = Math.round(r.left) - 1;
+                top = Math.round(r.top) - 1;
+                w = Math.round(r.width()) + 2;
+                h = Math.round(r.height()) + 2;
+            }
+            else {
+                left = 0;
+                top = 0;
+                w = ViewGroup.LayoutParams.MATCH_PARENT;
+                h = ViewGroup.LayoutParams.MATCH_PARENT;
+            }
+            place(xServerView, w, h, left, top);
+            place(touchpadView, w, h, left, top); // so taps in the game window land in the right spot
+        }
+
+        private static void place(View view, int w, int h, int left, int top) {
+            if (view == null || !(view.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) view.getLayoutParams();
+            if (lp.width != w || lp.height != h || lp.leftMargin != left || lp.topMargin != top) {
+                lp.width = w;
+                lp.height = h;
+                lp.leftMargin = left;
+                lp.topMargin = top;
+                lp.gravity = Gravity.TOP | Gravity.START;
+                view.setLayoutParams(lp);
+            }
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+            super.onSizeChanged(w, h, oldw, oldh);
+            handler.post(this::syncLayout);
+        }
+
+        // ------------------------------------------------------------ coordinates
+
+        private float frameScale() {
+            return Math.min(getWidth() / ART_W, getHeight() / ART_H);
+        }
+
+        private RectF toScreenFrame(RectF art) {
+            float s = frameScale();
+            float ox = (getWidth() - ART_W * s) / 2f, oy = (getHeight() - ART_H * s) / 2f;
+            return new RectF(ox + art.left * s, oy + art.top * s, ox + art.right * s, oy + art.bottom * s);
+        }
+
+        private float standardScale() {
+            return Math.min(getHeight() / ART_H, getWidth() / ART_W * 1.35f);
+        }
+
+        /** Standard HUD: left-half art keeps to the left edge, right-half art to the right edge. */
+        private float stdX(float artX, boolean rightSide) {
+            float s = standardScale();
+            return rightSide ? getWidth() - (ART_W - artX) * s : artX * s;
+        }
+
+        private RectF toScreenStd(RectF art) {
+            boolean right = art.centerX() > ART_W / 2;
+            float s = standardScale();
+            return new RectF(stdX(art.left, right), art.top * s, stdX(art.right, right), art.bottom * s);
+        }
+
+        private RectF toScreen(RectF art, boolean frameStyle) {
+            return frameStyle ? toScreenFrame(art) : toScreenStd(art);
+        }
+
+        private float[] toArt(float x, float y, boolean frameStyle) {
+            if (frameStyle) {
+                float s = frameScale();
+                float ox = (getWidth() - ART_W * s) / 2f, oy = (getHeight() - ART_H * s) / 2f;
+                return new float[]{(x - ox) / s, (y - oy) / s};
+            }
+            float s = standardScale();
+            boolean right = x > getWidth() / 2f;
+            float ax = right ? ART_W - (getWidth() - x) / s : x / s;
+            return new float[]{ax, y / s};
+        }
+
+        // ------------------------------------------------------------ drawing
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (!skinActive()) return;
+            boolean frameStyle = effectiveStyle() == HUD_FRAME;
+            Layout layout = frameStyle ? frameLayout : standardLayout;
+            if (frameStyle) {
+                RectF f = toScreenFrame(new RectF(0, 0, ART_W, ART_H));
+                if (f.left > 0) canvas.drawRect(0, 0, f.left, getHeight(), black);
+                if (f.right < getWidth()) canvas.drawRect(f.right, 0, getWidth(), getHeight(), black);
+                if (f.top > 0) canvas.drawRect(0, 0, getWidth(), f.top, black);
+                if (f.bottom < getHeight()) canvas.drawRect(0, f.bottom, getWidth(), getHeight(), black);
+                canvas.drawBitmap(frame, null, f, paint);
+            }
+            for (int i = 0; i < layout.sprites.size(); i++) {
+                canvas.drawBitmap(layout.sprites.get(i), null, toScreen(layout.spriteRects.get(i), false), paint);
+            }
+            for (Button b : layout.buttons) {
+                if (b.downCount > 0 && b.pressed != null) canvas.drawBitmap(b.pressed, null, toScreen(b.pressedAt, frameStyle), paint);
+            }
+            DPad d = layout.dpad;
+            if (d != null && d.sprite != null) {
+                float s = frameStyle ? frameScale() : standardScale();
+                RectF c = toScreen(new RectF(d.cx, d.cy, d.cx, d.cy), frameStyle);
+                for (int dir = 0; dir < 4; dir++) {
+                    if (!d.down[dir]) continue;
+                    canvas.save();
+                    canvas.translate(c.left, c.top);
+                    canvas.rotate(90f * dir);
+                    float sx = s * d.scaleX, sy = s * d.scaleY;
+                    canvas.drawBitmap(d.sprite, null, new RectF(-d.pivotX * sx, -d.pivotY * sy,
+                            (d.sprite.getWidth() - d.pivotX) * sx, (d.sprite.getHeight() - d.pivotY) * sy), paint);
+                    canvas.restore();
+                }
+            }
+            for (Stick st : layout.sticks) {
+                if (st.base != null) canvas.drawBitmap(st.base, null, toScreen(st.baseRect, frameStyle), paint);
+                float ax = st.cx + st.valueX * st.travel, ay = st.cy + st.valueY * st.travel;
+                float hw = st.cap.getWidth() / 2f, hh = st.cap.getHeight() / 2f;
+                canvas.drawBitmap(st.cap, null, toScreen(new RectF(ax - hw, ay - hh, ax + hw, ay + hh), frameStyle), paint);
+            }
+        }
+
+        // ------------------------------------------------------------ touch
+
+        private Layout activeLayout() {
+            return effectiveStyle() == HUD_FRAME ? frameLayout : standardLayout;
+        }
+
+        private boolean pointersEmpty() {
+            return pointers.size() == 0;
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!skinActive()) return false;
+            boolean frameStyle = effectiveStyle() == HUD_FRAME;
+            Layout layout = activeLayout();
+            int action = event.getActionMasked();
+            switch (action) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN: {
+                    if (action == MotionEvent.ACTION_DOWN) releaseAll(); // a fresh gesture: nothing is held
+                    int index = event.getActionIndex();
+                    int id = event.getPointerId(index);
+                    float[] a = toArt(event.getX(index), event.getY(index), frameStyle);
+                    Object target = hitTest(layout, a[0], a[1]);
+                    if (target == null) {
+                        if (action != MotionEvent.ACTION_DOWN) return true;
+                        // Frame style: the art around the game swallows stray touches; the game window
+                        // (and the whole screen in Standard style) passes them on to the touchpad.
+                        return frameStyle && !gameWindow.contains(a[0], a[1]);
+                    }
+                    pointers.put(id, target);
+                    press(target, id, a[0], a[1]);
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    invalidate();
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    for (int i = 0; i < event.getPointerCount(); i++) {
+                        int id = event.getPointerId(i);
+                        Object target = pointers.get(id);
+                        if (target == null) continue;
+                        float[] a = toArt(event.getX(i), event.getY(i), frameStyle);
+                        if (target instanceof Stick) moveStick((Stick) target, a[0], a[1]);
+                        else if (target instanceof DPad) moveDPad((DPad) target, a[0], a[1]);
+                        else if (target instanceof Button) {
+                            Object over = hitTest(layout, a[0], a[1]);
+                            if (over instanceof Button && over != target) { // slide between face buttons
+                                release(target);
+                                pointers.put(id, over);
+                                press(over, id, a[0], a[1]);
+                                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                            }
+                        }
+                    }
+                    invalidate();
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_POINTER_UP: {
+                    int id = event.getPointerId(event.getActionIndex());
+                    Object target = pointers.get(id);
+                    if (target != null) {
+                        release(target);
+                        pointers.remove(id);
+                    }
+                    invalidate();
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    releaseAll();
+                    invalidate();
+                    return true;
+            }
+            return true;
+        }
+
+        private Object hitTest(Layout layout, float ax, float ay) {
+            for (Stick st : layout.sticks) {
+                float dx = ax - st.cx, dy = ay - st.cy;
+                if (dx * dx + dy * dy <= st.touchRadius * st.touchRadius) return st;
+            }
+            DPad d = layout.dpad;
+            if (d != null) {
+                float dx = ax - d.cx, dy = ay - d.cy;
+                float r = d.hitRadius * 1.1f;
+                if (dx * dx + dy * dy <= r * r) return d;
+            }
+            for (Button b : layout.buttons) if (b.hit.contains(ax, ay)) return b;
+            return null;
+        }
+
+        private void send(Binding binding, boolean down, float value) {
+            if (binding == null || icv.getProfile() == null) return;
+            icv.handleInputEvent(binding, down, value);
+        }
+
+        private void press(Object target, int pointerId, float ax, float ay) {
+            if (target instanceof Button) {
+                Button b = (Button) target;
+                if (b.downCount++ == 0) send(b.binding, true, 0);
+            }
+            else if (target instanceof Stick) {
+                Stick st = (Stick) target;
+                st.pointer = pointerId;
+                moveStick(st, ax, ay);
+            }
+            else if (target instanceof DPad) {
+                DPad d = (DPad) target;
+                d.pointer = pointerId;
+                moveDPad(d, ax, ay);
+            }
+        }
+
+        private void release(Object target) {
+            if (target instanceof Button) {
+                Button b = (Button) target;
+                if (b.downCount > 0 && --b.downCount == 0) send(b.binding, false, 0);
+            }
+            else if (target instanceof Stick) {
+                Stick st = (Stick) target;
+                st.valueX = 0;
+                st.valueY = 0;
+                st.pointer = -1;
+                send(st.bindingX, false, 0);
+                send(st.bindingY, false, 0);
+            }
+            else if (target instanceof DPad) {
+                DPad d = (DPad) target;
+                d.pointer = -1;
+                for (int i = 0; i < 4; i++) {
+                    if (d.down[i]) {
+                        d.down[i] = false;
+                        send(d.bindings[i], false, 0);
+                    }
+                }
+            }
+        }
+
+        void releaseAll() {
+            for (int i = 0; i < pointers.size(); i++) {
+                Object target = pointers.valueAt(i);
+                if (target instanceof Button) ((Button) target).downCount = Math.min(((Button) target).downCount, 1);
+                release(target);
+            }
+            pointers.clear();
+            invalidate();
+        }
+
+        private void moveStick(Stick st, float ax, float ay) {
+            float dx = ax - st.cx, dy = ay - st.cy;
+            float dist = (float) Math.sqrt(dx * dx + dy * dy);
+            if (dist > st.fullTilt) {
+                dx = dx / dist * st.fullTilt;
+                dy = dy / dist * st.fullTilt;
+                dist = st.fullTilt;
+            }
+            float vx = dx / st.fullTilt, vy = dy / st.fullTilt;
+            if (dist / st.fullTilt < 0.06f) {
+                vx = 0;
+                vy = 0;
+            }
+            st.valueX = vx;
+            st.valueY = vy;
+            // Winlator's convention (same as its own sticks): screen down is positive Y
+            send(st.bindingX, true, vx);
+            send(st.bindingY, true, vy);
+        }
+
+        private void moveDPad(DPad d, float ax, float ay) {
+            float dx = ax - d.cx, dy = ay - d.cy;
+            boolean[] want = new boolean[4];
+            if (dx * dx + dy * dy > (d.hitRadius * 0.2f) * (d.hitRadius * 0.2f)) {
+                double angle = Math.toDegrees(Math.atan2(dy, dx)); // 0 = right, 90 = down
+                want[0] = angle > -157.5 && angle < -22.5;   // up
+                want[1] = angle > -67.5 && angle < 67.5;     // right
+                want[2] = angle > 22.5 && angle < 157.5;     // down
+                want[3] = angle > 112.5 || angle < -112.5;   // left
+            }
+            for (int i = 0; i < 4; i++) {
+                if (want[i] != d.down[i]) {
+                    d.down[i] = want[i];
+                    send(d.bindings[i], want[i], 0);
+                    if (want[i]) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ assets
+
+        private Bitmap bitmap(AssetManager assets, String name) throws IOException {
+            Bitmap b = bitmaps.get(name);
+            if (b != null) return b;
+            try (InputStream in = assets.open("tugboat_skin/" + name)) {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                o.inScaled = false;
+                b = BitmapFactory.decodeStream(in, null, o);
+            }
+            if (b == null) throw new IOException("can't decode " + name);
+            bitmaps.put(name, b);
+            return b;
+        }
+
+        private static RectF rect(JSONArray a) throws Exception {
+            return new RectF((float) a.getDouble(0), (float) a.getDouble(1), (float) a.getDouble(2), (float) a.getDouble(3));
+        }
+
+        private void loadSkin(AssetManager assets) throws IOException {
+            String text;
+            try (InputStream in = assets.open("tugboat_skin/skin.json")) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                text = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            }
+            try {
+                JSONObject json = new JSONObject(text);
+                frame = bitmap(assets, "frame.webp");
+                gameWindow = rect(json.getJSONArray("game"));
+                frameLayout = readLayout(assets, json.getJSONObject("frame"), true);
+                standardLayout = readLayout(assets, json.getJSONObject("standard"), false);
+            }
+            catch (IOException e) {
+                throw e;
+            }
+            catch (Exception e) {
+                throw new IOException("bad skin.json", e);
+            }
+        }
+
+        private Layout readLayout(AssetManager assets, JSONObject o, boolean frameStyle) throws Exception {
+            Layout layout = new Layout();
+            JSONArray sprites = o.optJSONArray("sprites");
+            if (sprites != null) {
+                for (int i = 0; i < sprites.length(); i++) {
+                    JSONObject s = sprites.getJSONObject(i);
+                    layout.sprites.add(bitmap(assets, s.getString("file")));
+                    layout.spriteRects.add(rect(s.getJSONArray("rect")));
+                }
+            }
+            JSONArray buttons = o.getJSONArray("buttons");
+            for (int i = 0; i < buttons.length(); i++) {
+                JSONObject j = buttons.getJSONObject(i);
+                Button b = new Button();
+                b.id = j.getString("id");
+                b.binding = Binding.valueOf(j.getString("binding"));
+                b.hit = rect(j.getJSONArray("hit"));
+                b.pressed = bitmap(assets, j.getString("pressed"));
+                b.pressedAt = rect(j.getJSONArray("pressedAt"));
+                layout.buttons.add(b);
+            }
+            JSONArray sticks = o.getJSONArray("sticks");
+            for (int i = 0; i < sticks.length(); i++) {
+                JSONObject j = sticks.getJSONObject(i);
+                Stick st = new Stick();
+                JSONArray c = j.getJSONArray("center");
+                st.cx = (float) c.getDouble(0);
+                st.cy = (float) c.getDouble(1);
+                st.travel = (float) j.getDouble("travel");
+                st.touchRadius = (float) j.getDouble("touchRadius");
+                st.fullTilt = (float) j.getDouble("fullTilt");
+                st.bindingX = Binding.valueOf(j.getString("bindingX"));
+                st.bindingY = Binding.valueOf(j.getString("bindingY"));
+                st.cap = bitmap(assets, frameStyle ? j.getString("sprite") : j.getString("cap"));
+                if (!frameStyle) {
+                    st.base = bitmap(assets, j.getString("base"));
+                    st.baseRect = rect(j.getJSONArray("baseRect"));
+                }
+                layout.sticks.add(st);
+            }
+            JSONObject dj = o.optJSONObject("dpad");
+            if (dj != null) {
+                DPad d = new DPad();
+                JSONArray c = dj.getJSONArray("center");
+                d.cx = (float) c.getDouble(0);
+                d.cy = (float) c.getDouble(1);
+                d.hitRadius = (float) dj.getDouble("hitRadius");
+                d.sprite = bitmap(assets, dj.getString("sprite"));
+                JSONArray pv = dj.getJSONArray("pivot");
+                d.pivotX = (float) pv.getDouble(0);
+                d.pivotY = (float) pv.getDouble(1);
+                JSONArray sc = dj.optJSONArray("spriteScale");
+                if (sc != null) {
+                    d.scaleX = (float) sc.getDouble(0);
+                    d.scaleY = (float) sc.getDouble(1);
+                }
+                JSONArray bs = dj.getJSONArray("bindings");
+                for (int i = 0; i < 4; i++) d.bindings[i] = Binding.valueOf(bs.getString(i));
+                layout.dpad = d;
+            }
+            return layout;
+        }
+    }
+}

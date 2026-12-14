@@ -83,7 +83,10 @@ public final class TugboatConfig {
 
     /** Unity player arguments: D3D11 only (the game ships only D3D11 shaders), fullscreen at the render size. */
     public static String execArgs(Activity activity) {
-        int[] size = renderSize(activity);
+        return execArgs(renderSize(activity));
+    }
+
+    public static String execArgs(int[] size) {
         return "-force-d3d11 -screen-fullscreen 1 -screen-width " + size[0] + " -screen-height " + size[1];
     }
 }
