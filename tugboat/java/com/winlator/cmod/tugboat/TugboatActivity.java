@@ -225,6 +225,12 @@ public class TugboatActivity extends AppCompatActivity {
         if (!prefs().getBoolean(PREF_PERF_RESET, false)) {
             // Stable mode was only a guess for the black screen (the cause was Steam saves), and it is slow
             prefs().edit().putBoolean(PREF_STABLE_MODE, false).putBoolean(PREF_PERF_RESET, true).apply();
+            // move from the older bundled Turnip to the newer one
+            String config = c.getGraphicsDriverConfig();
+            if (TugboatConfig.hasNewTurnip(this) && config != null && config.contains("version=" + TugboatConfig.DRIVER_TURNIP)) {
+                c.setGraphicsDriverConfig(config.replace("version=" + TugboatConfig.DRIVER_TURNIP, "version=" + TugboatConfig.DRIVER_TURNIP_NEW));
+                c.saveData();
+            }
         }
         int armId = prefs().getInt(PREF_ARM_CONTAINER_ID, 0);
         if (armId > 0) {
@@ -782,26 +788,50 @@ public class TugboatActivity extends AppCompatActivity {
 
     // ---------------------------------------------------------------- graphics driver toggle
 
+    /** The driver id in the main container's config ("turnip26", "turnip25.1.0" or "System"). */
+    private String currentDriver() {
+        String config = container != null ? container.getGraphicsDriverConfig() : null;
+        if (config == null) return TugboatConfig.bestTurnip(this);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("version=([^;]*)").matcher(config);
+        return m.find() ? m.group(1) : TugboatConfig.bestTurnip(this);
+    }
+
     private boolean usingTurnip() {
-        return container != null && container.getGraphicsDriverConfig() != null
-                && container.getGraphicsDriverConfig().contains(TugboatConfig.DRIVER_TURNIP);
+        return currentDriver().startsWith("turnip");
+    }
+
+    private static String driverLabel(String id) {
+        if (TugboatConfig.DRIVER_TURNIP_NEW.equals(id)) return "Turnip 26.2 (newest)";
+        if (id.startsWith("turnip")) return "Turnip 25.1";
+        return "Qualcomm (phone's own)";
     }
 
     private void toggleDriver() {
         if (container == null) return;
-        String next = usingTurnip() ? TugboatConfig.DRIVER_SYSTEM : TugboatConfig.DRIVER_TURNIP;
-        container.setGraphicsDriverConfig(TugboatConfig.driverConfig(next));
-        container.saveData();
-        if (isGameInstalled()) writeShortcut();
-        updateDriverButton();
-        Toast.makeText(this, usingTurnip() ? "Using Turnip driver" : "Using the phone's own GPU driver", Toast.LENGTH_SHORT).show();
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        if (TugboatConfig.hasNewTurnip(this)) ids.add(TugboatConfig.DRIVER_TURNIP_NEW);
+        ids.add(TugboatConfig.DRIVER_TURNIP);
+        ids.add(TugboatConfig.DRIVER_SYSTEM);
+        String[] names = new String[ids.size()];
+        for (int i = 0; i < names.length; i++) names[i] = driverLabel(ids.get(i));
+        new AlertDialog.Builder(this)
+                .setTitle("GPU driver")
+                .setSingleChoiceItems(names, Math.max(0, ids.indexOf(currentDriver())), (dialog, which) -> {
+                    dialog.dismiss();
+                    container.setGraphicsDriverConfig(TugboatConfig.driverConfig(ids.get(which)));
+                    container.saveData();
+                    if (isGameInstalled()) writeShortcut();
+                    updateDriverButton();
+                    Toast.makeText(this, "GPU driver: " + names[which], Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
-    /** Stable mode also waits for each game frame to finish on the GPU before it is shown. */
     /** The main container's GPU driver choice, used by both engines; Stable mode adds frame sync. */
     private String launchDriverConfig() {
         String config = container.getGraphicsDriverConfig();
-        if (config == null || config.isEmpty()) config = TugboatConfig.driverConfig(TugboatConfig.DRIVER_TURNIP);
+        if (config == null || config.isEmpty()) config = TugboatConfig.driverConfig(TugboatConfig.bestTurnip(this));
         String sync = stableMode() ? "Always" : "Normal";
         if (config.contains("frameSync=")) return config.replaceAll("frameSync=[A-Za-z]+", "frameSync=" + sync);
         return config + ";frameSync=" + sync;
@@ -1003,7 +1033,7 @@ public class TugboatActivity extends AppCompatActivity {
 
     private void updateDriverButton() {
         if (driverButton != null) {
-            driverButton.setText(usingTurnip() ? "Graphics: Turnip (tap to switch)" : "Graphics: Qualcomm (tap to switch)");
+            driverButton.setText("GPU driver: " + driverLabel(currentDriver()) + " (tap to change)");
         }
     }
 

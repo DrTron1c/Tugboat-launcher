@@ -19,7 +19,7 @@ The app is [Winlator Cmod](https://github.com/coffincolors/winlator) (Wine + Box
 - a CRT screen filter that comes on with the Frame HUD,
 - Xbox button icons in the game's prompts: a small patch to the game's own code (`gamepatch/`, applied on the device to your copy, recognised by its SHA-256, original kept as `.original`) shows the Xbox button that sends each key, e.g. Y for interact, A for jump, X for attack,
 - an offline Steam layer (`steamshim/`, built with clang): the game keeps its saves in Steam Cloud and won't load a level without Steam, which can't run on Android. A small stand-in for its `steam_api64.dll` keeps those saves as files in `AppData\Roaming\TugboatSaves` and answers every other Steam call with nothing. It doesn't fake ownership or achievements. The game's own DLL is kept as `steam_api64.dll.steam-original`,
-- a quick switch between the Turnip and Qualcomm GPU drivers,
+- a GPU driver picker: **Turnip 26.2** (newest stable Mesa Turnip, fetched from whitebelyash/freedreno_turnip-CI and built into the app at build time; default), Turnip 25.1, or the phone's own Qualcomm driver,
 - two engines: **ARM64EC** (default; Proton 9 built for ARM64EC with FEX: Wine and DXVK 2.3.1 run natively and only the game's own x86-64 code is translated) and **x86-64** (everything through Box64, fast preset; Stable mode uses Box64's safe preset). The ARM64EC container shares the game folder and saves with the main one through links,
 - speed settings: a steady 30 fps (DXVK frame limiter), the game kept on the phone's fast CPU cores, Turnip's normal tiled rendering (no `sysmem`), an optional FPS counter,
 - the full Winlator settings under *Advanced settings*.

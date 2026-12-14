@@ -68,6 +68,33 @@ jobs:
           done
           ls -la "$GITHUB_WORKSPACE/cmod/app/src/main/assets"
 
+      - name: Add newer Turnip driver (Mesa 26.2 stable)
+        # Stable Turnip from whitebelyash/freedreno_turnip-CI, packed the way the app ships its
+        # built-in drivers (graphics_driver/adrenotools-<id>.tzst). If it can't be fetched the
+        # build goes on and the app keeps Turnip 25.1.
+        continue-on-error: true
+        run: |
+          set -euxo pipefail
+          mkdir -p turnip && cd turnip
+          gh release download stu_v2 -R whitebelyash/freedreno_turnip-CI --pattern '*.zip'
+          ls -la
+          ZIP=""
+          for z in *.zip; do
+            case "$(echo "$z" | tr A-Z a-z)" in *gen8*|*a8xx*|*debug*|*a6xx*) continue;; esac
+            if unzip -l "$z" | grep -q 'meta.json'; then ZIP="$z"; break; fi
+          done
+          test -n "$ZIP"
+          echo "Using $ZIP"
+          mkdir drv && unzip -q "$ZIP" -d drv
+          # the driver files must sit at the top of the package
+          META=$(find drv -name meta.json | head -1)
+          D=$(dirname "$META")
+          cat "$META"
+          LIB=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['libraryName'])" "$META")
+          test -f "$D/$LIB"
+          (cd "$D" && tar -cf - $(ls -A)) | zstd -19 -T0 -o "$GITHUB_WORKSPACE/cmod/app/src/main/assets/graphics_driver/adrenotools-turnip26.tzst"
+          ls -la "$GITHUB_WORKSPACE/cmod/app/src/main/assets/graphics_driver"
+
       - name: Apply Tugboat changes
         run: python3 launcher/tugboat/apply.py cmod "$GITHUB_RUN_NUMBER"
 

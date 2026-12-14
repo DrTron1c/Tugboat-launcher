@@ -21,6 +21,22 @@ public final class TugboatConfig {
     /** Adreno GPUs: Mesa Turnip runs DXVK best. "System" uses the phone's own Qualcomm driver. */
     public static final String DRIVER_TURNIP = "turnip25.1.0";
     public static final String DRIVER_SYSTEM = "System";
+    /** Newer Turnip (Mesa 26.2 stable) built into the app by CI; the id is its folder name. */
+    public static final String DRIVER_TURNIP_NEW = "turnip26";
+
+    public static boolean hasNewTurnip(android.content.Context context) {
+        try (java.io.InputStream in = context.getAssets().open("graphics_driver/adrenotools-" + DRIVER_TURNIP_NEW + ".tzst")) {
+            return true;
+        }
+        catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
+    /** The fastest Turnip in this build. */
+    public static String bestTurnip(android.content.Context context) {
+        return hasNewTurnip(context) ? DRIVER_TURNIP_NEW : DRIVER_TURNIP;
+    }
 
     /**
      * Turnip debug flags. Turnip's normal tiled (GMEM) rendering is kept: "sysmem" turned it off and
@@ -117,7 +133,7 @@ public final class TugboatConfig {
         data.put("screenSize", size[0] + "x" + size[1]);
         data.put("envVars", ENV_VARS);
         data.put("graphicsDriver", Container.DEFAULT_GRAPHICS_DRIVER);
-        data.put("graphicsDriverConfig", driverConfig(DRIVER_TURNIP));
+        data.put("graphicsDriverConfig", driverConfig(bestTurnip(activity)));
         data.put("dxwrapper", "dxvk");
         data.put("dxwrapperConfig", DXVK_CONFIG);
         data.put("audioDriver", Container.DEFAULT_AUDIO_DRIVER);
