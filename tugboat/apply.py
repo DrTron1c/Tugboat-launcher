@@ -86,7 +86,20 @@ installer = read(installer_path)
 installer = must_sub(r"final MainActivity activity", "final androidx.appcompat.app.AppCompatActivity activity", installer, "ImageFsInstaller signatures")
 write(installer_path, installer)
 
-# 5. Version and signing
+# 5. Fix flicker while touch overlays are shown. The X server copies each new game frame straight
+#    into the window's GPU buffer (PresentExtension.presentPixmap -> copyArea) under renderLock,
+#    but GLRenderer only holds that lock while *issuing* its draw; the GPU reads the buffer later.
+#    Extra redraws (touch overlay, pointer moves) make the copy land mid-read -> torn/flickering frames.
+#    Finishing the draw before releasing the lock serialises GPU reads and frame copies.
+renderer_path = os.path.join(main, "java", "com", "winlator", "cmod", "renderer", "GLRenderer.java")
+renderer = read(renderer_path)
+renderer = must_sub(
+    r"(GLES20\.glDrawArrays\(GLES20\.GL_TRIANGLE_STRIP, 0, quadVertices\.count\(\)\);\s*GLES20\.glBindTexture\(GLES20\.GL_TEXTURE_2D, 0\);)(\s*\}\s*\}\s*private void renderWindows)",
+    r"\1\n            if (texture instanceof GPUImage) GLES20.glFinish(); // Tugboat: no flicker under overlays\2",
+    renderer, "GLRenderer.renderDrawable flicker fix", count=1)
+write(renderer_path, renderer)
+
+# 6. Version and signing
 gradle_path = os.path.join(app, "build.gradle")
 gradle = read(gradle_path)
 gradle = must_sub(r"versionCode\s+\d+", f"versionCode {100 + build}", gradle, "versionCode", count=1)

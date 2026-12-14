@@ -225,6 +225,7 @@ public class TugboatActivity extends AppCompatActivity {
                 + "controlsProfile=" + TugboatConfig.CONTROLS_PROFILE_ID + "\n"
                 + "execArgs=" + TugboatConfig.execArgs(this) + (stableMode() ? " -force-gfx-direct" : "") + "\n"
                 + (stableMode() ? "box64Preset=STABILITY\n" : "")
+                + (stableMode() ? "graphicsDriverConfig=" + stableDriverConfig() + "\n" : "")
                 + "disableXinput=0\n";
         FileUtils.writeString(shortcutFile(), content);
     }
@@ -394,8 +395,17 @@ public class TugboatActivity extends AppCompatActivity {
         String next = usingTurnip() ? TugboatConfig.DRIVER_SYSTEM : TugboatConfig.DRIVER_TURNIP;
         container.setGraphicsDriverConfig(TugboatConfig.driverConfig(next));
         container.saveData();
+        if (isGameInstalled()) writeShortcut();
         updateDriverButton();
         Toast.makeText(this, usingTurnip() ? "Using Turnip driver" : "Using the phone's own GPU driver", Toast.LENGTH_SHORT).show();
+    }
+
+    /** Stable mode also waits for each game frame to finish on the GPU before it is shown. */
+    private String stableDriverConfig() {
+        String config = container.getGraphicsDriverConfig();
+        if (config == null || config.isEmpty()) config = TugboatConfig.driverConfig(TugboatConfig.DRIVER_TURNIP);
+        if (config.contains("frameSync=")) return config.replaceAll("frameSync=[A-Za-z]+", "frameSync=Always");
+        return config + ";frameSync=Always";
     }
 
     private boolean stableMode() {
@@ -406,7 +416,7 @@ public class TugboatActivity extends AppCompatActivity {
         prefs().edit().putBoolean(PREF_STABLE_MODE, !stableMode()).apply();
         if (container != null && isGameInstalled()) writeShortcut();
         updateModeButton();
-        Toast.makeText(this, stableMode() ? "Stable mode: slower but safer if the game crashes or freezes" : "Smooth mode: best performance", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, stableMode() ? "Stable mode: slower, but safer if the game crashes, freezes or flickers" : "Smooth mode: best performance", Toast.LENGTH_SHORT).show();
     }
 
     private void updateModeButton() {
