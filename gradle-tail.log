@@ -1,0 +1,125 @@
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.10.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Calculating task graph as no cached configuration is available for tasks: assembleRelease
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:javaPreCompileRelease
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:generateReleaseResValues
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:checkReleaseAarMetadata
+> Task :app:generateReleaseResources
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:extractDeepLinksRelease
+> Task :app:processReleaseMainManifest
+> Task :app:packageReleaseResources
+> Task :app:processReleaseManifest
+> Task :app:processReleaseManifestForPackage
+> Task :app:parseReleaseLocalResources
+> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseArtProfile
+> Task :app:mergeReleaseShaders
+> Task :app:compileReleaseShaders NO-SOURCE
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:mergeReleaseResources
+> Task :app:mergeReleaseAssets
+> Task :app:desugarReleaseFileDependencies
+warn: removing resource com.winlator.cmod:string/trigger_mode without required default value.
+warn: removing resource com.winlator.cmod:string/use_glibc without required default value.
+
+> Task :app:processReleaseResources
+> Task :app:compressReleaseAssets
+> Task :app:extractReleaseVersionControlInfo
+> Task :app:optimizeReleaseResources
+> Task :app:collectReleaseDependencies
+> Task :app:sdkReleaseDependencyData
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:configureCMakeRelWithDebInfo[arm64-v8a]
+> Task :app:mergeExtDexRelease
+
+> Task :app:buildCMakeRelWithDebInfo[arm64-v8a]
+C/C++: ninja: Entering directory `/home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/.cxx/RelWithDebInfo/405n592v/arm64-v8a'
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:7:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:     7 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:12:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    12 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:17:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    17 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:22:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    22 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:28:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    28 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:33:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    33 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:39:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    39 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:44:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    44 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:50:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    50 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:55:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    55 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:61:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    61 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:67:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    67 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:72:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    72 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:78:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    78 | }
+C/C++:       | ^
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/winlator/patchelf_wrapper.cpp:84:1: warning: non-void function does not return a value [-Wreturn-type]
+C/C++:    84 | }
+C/C++:       | ^
+C/C++: 15 warnings generated.
+
+> Task :app:compileReleaseJavaWithJavac
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: Some input files use unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+> Task :app:processReleaseJavaRes
+> Task :app:mergeReleaseJavaResource
+> Task :app:dexBuilderRelease
+> Task :app:mergeReleaseGlobalSynthetics
+
+> Task :app:buildCMakeRelWithDebInfo[arm64-v8a]
+C/C++: /home/runner/work/Tugboat-launcher/Tugboat-launcher/cmod/app/src/main/cpp/sdl2/src/sensor/android/SDL_androidsensor.c:56:26: warning: 'ASensorManager_getInstance' is deprecated: first deprecated in Android 26 - Use ASensorManager_getInstanceForPackage instead [-Wdeprecated-declarations]
+C/C++:    56 |     SDL_sensor_manager = ASensorManager_getInstance();
+C/C++:       |                          ^
+C/C++: /usr/local/lib/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/android/sensor.h:751:17: note: 'ASensorManager_getInstance' has been explicitly marked deprecated here
+C/C++:   751 | ASensorManager* ASensorManager_getInstance()
+C/C++:       |                 ^
+C/C++: 1 warning generated.
+
+> Task :app:mergeDexRelease
+> Task :app:compileReleaseArtProfile
+> Task :app:mergeReleaseNativeLibs
+> Task :app:stripReleaseDebugSymbols
+> Task :app:extractReleaseNativeSymbolTables
+> Task :app:mergeReleaseNativeDebugMetadata
+> Task :app:packageRelease
+> Task :app:assembleRelease
+> Task :app:createReleaseApkListingFileRedirect
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_6-1797543461823.json
+
+BUILD SUCCESSFUL in 1m 3s
+45 actionable tasks: 45 executed
+Configuration cache entry stored.
