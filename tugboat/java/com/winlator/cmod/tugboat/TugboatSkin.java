@@ -82,12 +82,20 @@ public final class TugboatSkin {
 
     private static HudView current;
 
+    private static long pausedAt;
+
     public static void onAppPause() {
+        pausedAt = android.os.SystemClock.elapsedRealtime();
+        TugboatKeepAlive.TugboatEvents.log("left the app; game processes: " + com.winlator.cmod.core.ProcessHelper.listRunningWineProcesses().size());
         HudView v = current;
         if (v != null) v.onAppPause();
     }
 
     public static void onAppResume() {
+        long away = pausedAt == 0 ? 0 : (android.os.SystemClock.elapsedRealtime() - pausedAt) / 1000;
+        int alive = com.winlator.cmod.core.ProcessHelper.listRunningWineProcesses().size();
+        TugboatKeepAlive.TugboatEvents.log("back in the app after " + away + " s; game processes: " + alive
+                + (alive == 0 ? "  <-- the game was closed while away" : ""));
         HudView v = current;
         if (v != null) v.onAppResume();
     }

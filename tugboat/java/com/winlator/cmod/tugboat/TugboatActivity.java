@@ -73,6 +73,8 @@ public class TugboatActivity extends AppCompatActivity {
     private static final String PREF_FLICKER_FIX = "tugboat_flicker_fix";
     private static final int REQ_PICK_FOLDER = 7101;
     private static final int REQ_PICK_ZIP = 7102;
+    private static final int REQ_BACKGROUND = 7103;
+    private static final String PREF_BACKGROUND_ASKED = "tugboat_background_asked";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -87,6 +89,8 @@ public class TugboatActivity extends AppCompatActivity {
     private Button engineButton;
     private Button resolutionButton;
     private Button fpsButton;
+    private Button backgroundButton;
+    private boolean playAfterBackground;
     private Container armContainer;
     private Button updateButton;
     private Button flickerButton;
@@ -252,6 +256,7 @@ public class TugboatActivity extends AppCompatActivity {
         updateEngineButton();
         updateFpsButton();
         updateResolutionButton();
+        updateBackgroundButton();
         if (isGameInstalled()) {
             writeShortcut();
             setStatus("Ready. Tap Play to start. In game, tap the gamepad icon in the menu (Back button) to hide or edit the touch controls.", false);
@@ -374,6 +379,10 @@ public class TugboatActivity extends AppCompatActivity {
                 if (shortcutFile().isFile()) files.add(shortcutFile());
                 File display = new File(getFilesDir(), "tugboat-display.log");
                 if (display.isFile()) files.add(display);
+                for (String n : new String[]{"tugboat-events.log.old", "tugboat-events.log"}) {
+                    File ev = new File(getFilesDir(), n);
+                    if (ev.isFile()) files.add(ev);
+                }
                 // the app's own Android log: leaving and returning, GL context, driver and Winlator messages
                 File logcat = new File(getFilesDir(), "tugboat-logcat.txt");
                 try {
@@ -540,6 +549,7 @@ public class TugboatActivity extends AppCompatActivity {
 
     private void launchGame() {
         if (!isGameInstalled() || busy) return;
+        if (askBackgroundOnce()) return; // the game starts once that's answered
         if (armEngine() && armContainer == null) {
             ensureArmContainer(this::startGame);
             return;
@@ -578,6 +588,14 @@ public class TugboatActivity extends AppCompatActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_BACKGROUND) {
+            updateBackgroundButton();
+            if (playAfterBackground) {
+                playAfterBackground = false;
+                if (container != null && isGameInstalled()) launchGame();
+            }
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null || container == null) return;
         final Uri uri = data.getData();
         final boolean isZip = requestCode == REQ_PICK_ZIP;
@@ -881,6 +899,79 @@ public class TugboatActivity extends AppCompatActivity {
         updateFpsButton();
     }
 
+    // ---------------------------------------------------------------- running in the background
+
+    /** Whether Android lets the app keep running in the background (not battery-restricted). */
+    private boolean backgroundAllowed() {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        }
+        catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Before the first game: ask once to let Tugboat run in the background, so Android (HyperOS
+     * above all) doesn't close the game when you switch to another app. Returns true when the
+     * question is showing; the game then starts after it is answered.
+     */
+    private boolean askBackgroundOnce() {
+        if (backgroundAllowed() || prefs().getBoolean(PREF_BACKGROUND_ASKED, false)) return false;
+        prefs().edit().putBoolean(PREF_BACKGROUND_ASKED, true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("Keep the game open when you switch apps")
+                .setMessage("Android can close Tugboat while you're in another app, and your game is lost when it does. "
+                        + "On the next screen, allow Tugboat to run in the background.")
+                .setCancelable(false)
+                .setPositiveButton("Allow", (d, w) -> {
+                    playAfterBackground = true;
+                    requestBackground();
+                })
+                .setNegativeButton("Not now", (d, w) -> launchGame())
+                .show();
+        return true;
+    }
+
+    private void requestBackground() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()));
+            startActivityForResult(intent, REQ_BACKGROUND);
+        }
+        catch (Exception e) {
+            openAppSettings();
+        }
+    }
+
+    private void openAppSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+            startActivityForResult(intent, REQ_BACKGROUND);
+            Toast.makeText(this, "Battery saver → No restrictions", Toast.LENGTH_LONG).show();
+        }
+        catch (Exception e) {
+            Toast.makeText(this, "Open Settings → Apps → Tugboat → Battery saver → No restrictions", Toast.LENGTH_LONG).show();
+            if (playAfterBackground) {
+                playAfterBackground = false;
+                launchGame();
+            }
+        }
+    }
+
+    private void openBackgroundSetting() {
+        if (backgroundAllowed()) openAppSettings();
+        else requestBackground();
+    }
+
+    private void updateBackgroundButton() {
+        if (backgroundButton != null) {
+            backgroundButton.setText(backgroundAllowed()
+                    ? "Background running: Allowed"
+                    : "Background running: Not allowed (tap to allow)");
+        }
+    }
+
     private void updateFpsButton() {
         if (fpsButton != null) fpsButton.setText(showFps() ? "FPS counter: On (tap to hide)" : "FPS counter: Off (tap to show)");
     }
@@ -1124,6 +1215,7 @@ public class TugboatActivity extends AppCompatActivity {
         engineButton.setVisibility(play ? View.VISIBLE : View.GONE);
         resolutionButton.setVisibility(play ? View.VISIBLE : View.GONE);
         fpsButton.setVisibility(play ? View.VISIBLE : View.GONE);
+        backgroundButton.setVisibility(play ? View.VISIBLE : View.GONE);
         flickerButton.setVisibility(play ? View.VISIBLE : View.GONE);
         hudButton.setVisibility(play ? View.VISIBLE : View.GONE);
         testButton.setVisibility(play ? View.VISIBLE : View.GONE);
@@ -1208,6 +1300,8 @@ public class TugboatActivity extends AppCompatActivity {
         root.addView(modeButton);
         fpsButton = makeButton("FPS counter", 0xFF3B4A5C, v -> toggleFps());
         root.addView(fpsButton);
+        backgroundButton = makeButton("Background", 0xFF3B4A5C, v -> openBackgroundSetting());
+        root.addView(backgroundButton);
         flickerButton = makeButton("Flicker fix", 0xFF3B4A5C, v -> toggleFlickerFix());
         root.addView(flickerButton);
         hudButton = makeButton("Touch HUD", 0xFF3B4A5C, v -> pickHud());

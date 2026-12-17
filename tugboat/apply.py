@@ -67,7 +67,7 @@ tugboat_activity = """
             android:theme="@style/AppTheme.Dark"
             android:screenOrientation="sensorLandscape"
             android:exported="true"
-            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation">
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation|uiMode|fontScale|locale|layoutDirection|touchscreen|colorMode|mcc|mnc">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -75,6 +75,17 @@ tugboat_activity = """
         </activity>
 """
 manifest = must_sub(r"(<application[^>]*>)", lambda m: m.group(1) + "\n" + tugboat_activity, manifest, "application tag", count=1)
+# Leaving the game and coming back: a foreground service keeps the app (and the game) alive while
+# another app is open; the game screen no longer restarts on settings changes such as dark mode.
+if "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" not in manifest:
+    manifest = must_sub(r"(\s*<application)", r'\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\1', manifest, "battery permission", count=1)
+manifest = must_sub(r"(<application[^>]*>)", lambda m: m.group(1) + """
+        <service
+            android:name="com.winlator.cmod.tugboat.TugboatKeepAlive"
+            android:exported="false" />
+""", manifest, "keep-alive service", count=1)
+manifest = must_sub(r'(android:name="com\.winlator\.cmod\.XServerDisplayActivity"[^>]*?android:configChanges="[^"]*?navigation)(")',
+                    r"\1|uiMode|fontScale|locale|layoutDirection|touchscreen|colorMode|mcc|mnc\2", manifest, "game screen configChanges", count=1, flags=re.S)
 write(manifest_path, manifest)
 
 # 3. App name string
@@ -246,7 +257,7 @@ renderer = read(renderer_path)
 renderer = must_sub(r"(\n([ \t]*)@Override\s*\n[ \t]*public void onSurfaceCreated\(GL10 gl, EGLConfig config\) \{)",
                     r"\n\2private int tugboatContexts = 0;\n\n"
                     r"\2private void tugboatRebuildGl() {\n"
-                    r'\2    android.util.Log.w("Tugboat", "New GL context after returning: rebuilding textures, shaders and buffers");\n'
+                    r'\2    com.winlator.cmod.tugboat.TugboatKeepAlive.TugboatEvents.log("new GL context after returning: rebuilding textures, shaders and buffers");\n'
                     r"\2    windowMaterial.tugboatForget();\n"
                     r"\2    cursorMaterial.tugboatForget();\n"
                     r"\2    quadVertices.tugboatForget();\n"
@@ -261,6 +272,12 @@ renderer = must_sub(r"(\n([ \t]*)@Override\s*\n[ \t]*public void onSurfaceCreate
 write(renderer_path, renderer)
 
 xsd = read(xsd_path)
+xsd = must_sub(r"(\n[ \t]*public void onCreate\(Bundle savedInstanceState\) \{\n[ \t]*super\.onCreate\(savedInstanceState\);)",
+               r"\1\n        com.winlator.cmod.tugboat.TugboatKeepAlive.onGameScreenCreated(this, savedInstanceState != null); // Tugboat",
+               xsd, "keep-alive on create", count=1)
+xsd = must_sub(r"(\n[ \t]*protected void onDestroy\(\) \{\n[ \t]*super\.onDestroy\(\);)",
+               r"\1\n        if (isFinishing()) com.winlator.cmod.tugboat.TugboatKeepAlive.onGameScreenFinished(this); // Tugboat",
+               xsd, "keep-alive off on finish", count=1)
 xsd = must_sub(r"(\n[ \t]*public void onResume\(\) \{\n[ \t]*super\.onResume\(\);)",
                r"\1\n        AppUtils.hideSystemUI(this); // Tugboat: full screen again after another app\n"
                r"        com.winlator.cmod.tugboat.TugboatSkin.onAppResume();",
