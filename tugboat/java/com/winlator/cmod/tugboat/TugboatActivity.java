@@ -374,6 +374,18 @@ public class TugboatActivity extends AppCompatActivity {
                 if (shortcutFile().isFile()) files.add(shortcutFile());
                 File display = new File(getFilesDir(), "tugboat-display.log");
                 if (display.isFile()) files.add(display);
+                // the app's own Android log: leaving and returning, GL context, driver and Winlator messages
+                File logcat = new File(getFilesDir(), "tugboat-logcat.txt");
+                try {
+                    Process p = new ProcessBuilder("logcat", "-d", "-v", "threadtime", "-t", "30000")
+                            .redirectErrorStream(true).redirectOutput(logcat).start();
+                    p.waitFor(15, java.util.concurrent.TimeUnit.SECONDS);
+                    p.destroy();
+                    if (logcat.isFile() && logcat.length() > 0) files.add(logcat);
+                }
+                catch (Exception e) {
+                    Log.e(TAG, "logcat", e);
+                }
                 if (files.isEmpty()) {
                     message = "No logs yet: play the game first";
                 }

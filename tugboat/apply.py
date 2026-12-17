@@ -180,6 +180,99 @@ ec = must_sub(r"(\n[ \t]*)private void initBuffers\(\) \{",
               ec, "EffectComposer resize", count=1)
 write(ec_path, ec)
 
+# 7b. Coming back to the app: if Android dropped the game view's GL context while the app was in
+#     the background, GLSurfaceView makes a new one and calls onSurfaceCreated again, but Winlator
+#     kept using its old textures, shaders and buffers (ids from the dead context), so the picture
+#     stayed black. Forget them all then, so each is made again on its next use. Also re-hide the
+#     system bars, let go of held HUD keys on leaving, and redraw on return.
+rdir = os.path.join(main, "java", "com", "winlator", "cmod", "renderer")
+
+tex_path = os.path.join(rdir, "Texture.java")
+tex = read(tex_path)
+tex = must_sub(r"(\n([ \t]*)public boolean isAllocated\(\) \{)",
+               r"\n\2/** Tugboat: the GL context was lost, this texture's id with it; make it again on next use. */\n"
+               r"\2public void tugboatForget() {\n\2    textureId = 0;\n\2    needsUpdate = true;\n\2}\n\1",
+               tex, "Texture.tugboatForget", count=1)
+write(tex_path, tex)
+
+gpu_path = os.path.join(rdir, "GPUImage.java")
+gpu = read(gpu_path)
+gpu = must_sub(r"(\n([ \t]*)public static boolean isSupported\(\) \{)",
+               r"\n\2@Override\n\2public void tugboatForget() {\n\2    imageKHRPtr = 0; // the hardware buffer stays; a new EGL image is made for the new context\n"
+               r"\2    super.tugboatForget();\n\2}\n\1",
+               gpu, "GPUImage.tugboatForget", count=1)
+write(gpu_path, gpu)
+
+va_path = os.path.join(rdir, "VertexAttribute.java")
+va = read(va_path)
+va = must_sub(r"(\n([ \t]*)public void disable\(\) \{)",
+              r"\n\2public void tugboatForget() {\n\2    bufferId = 0;\n\2    location = -1;\n\2    needsUpdate = true;\n\2}\n\1",
+              va, "VertexAttribute.tugboatForget", count=1)
+write(va_path, va)
+
+sm_path = os.path.join(rdir, "material", "ShaderMaterial.java")
+sm = read(sm_path)
+sm = must_sub(r"(\n([ \t]*)public void use\(\) \{)",
+              r"\n\2public void tugboatForget() {\n\2    programId = 0;\n"
+              r"\2    for (int i = 0; i < uniforms.size(); i++) uniforms.setValueAt(i, -1);\n\2}\n\1",
+              sm, "ShaderMaterial.tugboatForget", count=1)
+write(sm_path, sm)
+
+dm_path = os.path.join(main, "java", "com", "winlator", "cmod", "xserver", "DrawableManager.java")
+dm = read(dm_path)
+dm = must_sub(r"(\n([ \t]*)public Drawable getDrawable\(int id\) \{)",
+              r"\n\2public void tugboatForgetTextures() {\n"
+              r"\2    for (int i = 0; i < drawables.size(); i++) {\n"
+              r"\2        Drawable d = drawables.valueAt(i);\n"
+              r"\2        if (d != null && d.getTexture() != null) d.getTexture().tugboatForget();\n"
+              r"\2    }\n\2}\n\1",
+              dm, "DrawableManager.tugboatForgetTextures", count=1)
+write(dm_path, dm)
+
+ec = read(ec_path)
+ec = must_sub(r"(\n([ \t]*)public synchronized void addEffect\(Effect effect\) \{)",
+              r"\n\2/** Tugboat: new GL context. Old buffers and shaders are gone; never delete their ids, just drop them. */\n"
+              r"\2public synchronized void tugboatForget() {\n"
+              r"\2    readBuffer = null;\n\2    writeBuffer = null;\n"
+              r"\2    tugboatBufferWidth = 0;\n\2    tugboatBufferHeight = 0;\n"
+              r"\2    for (Effect effect : effects) {\n"
+              r"\2        com.winlator.cmod.renderer.material.ShaderMaterial m = effect.getMaterial();\n"
+              r"\2        if (m != null) m.tugboatForget();\n"
+              r"\2    }\n\2}\n\1",
+              ec, "EffectComposer.tugboatForget", count=1)
+write(ec_path, ec)
+
+renderer = read(renderer_path)
+renderer = must_sub(r"(\n([ \t]*)@Override\s*\n[ \t]*public void onSurfaceCreated\(GL10 gl, EGLConfig config\) \{)",
+                    r"\n\2private int tugboatContexts = 0;\n\n"
+                    r"\2private void tugboatRebuildGl() {\n"
+                    r'\2    android.util.Log.w("Tugboat", "New GL context after returning: rebuilding textures, shaders and buffers");\n'
+                    r"\2    windowMaterial.tugboatForget();\n"
+                    r"\2    cursorMaterial.tugboatForget();\n"
+                    r"\2    quadVertices.tugboatForget();\n"
+                    r"\2    if (rootCursorDrawable != null && rootCursorDrawable.getTexture() != null) rootCursorDrawable.getTexture().tugboatForget();\n"
+                    r"\2    try {\n\2        xServer.drawableManager.tugboatForgetTextures();\n\2    }\n"
+                    r'\2    catch (Exception e) {\n\2        android.util.Log.e("Tugboat", "rebuild textures", e);\n\2    }\n'
+                    r"\2    effectComposer.tugboatForget();\n"
+                    r"\2    viewportNeedsUpdate = true;\n"
+                    r"\2}\n\1"
+                    r"\n\2    if (tugboatContexts++ > 0) tugboatRebuildGl();",
+                    renderer, "GLRenderer context rebuild", count=1)
+write(renderer_path, renderer)
+
+xsd = read(xsd_path)
+xsd = must_sub(r"(\n[ \t]*public void onResume\(\) \{\n[ \t]*super\.onResume\(\);)",
+               r"\1\n        AppUtils.hideSystemUI(this); // Tugboat: full screen again after another app\n"
+               r"        com.winlator.cmod.tugboat.TugboatSkin.onAppResume();",
+               xsd, "onResume hooks", count=1)
+xsd = must_sub(r"(\n([ \t]*)ProcessHelper\.resumeAllWineProcesses\(\);\n(\s*)\}\n(\s*)@Override\n\s*public void onPause\(\) \{\n[ \t]*super\.onPause\(\);)",
+               r"\n\2ProcessHelper.resumeAllWineProcesses();\n"
+               r"\2if (xServerView != null) xServerView.postDelayed(() -> xServerView.requestRender(), 300); // Tugboat: redraw on return\n"
+               r"\3}\n\4@Override\n    public void onPause() {\n        super.onPause();\n"
+               r"        com.winlator.cmod.tugboat.TugboatSkin.onAppPause(); // Tugboat: no key stays held",
+               xsd, "onPause hook / resume redraw", count=1)
+write(xsd_path, xsd)
+
 # 8. Version and signing
 gradle_path = os.path.join(app, "build.gradle")
 gradle = read(gradle_path)

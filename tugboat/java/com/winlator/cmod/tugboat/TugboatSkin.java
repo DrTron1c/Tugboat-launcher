@@ -82,6 +82,16 @@ public final class TugboatSkin {
 
     private static HudView current;
 
+    public static void onAppPause() {
+        HudView v = current;
+        if (v != null) v.onAppPause();
+    }
+
+    public static void onAppResume() {
+        HudView v = current;
+        if (v != null) v.onAppResume();
+    }
+
     // What each control presses, from the game's own key bindings (its Rewired keyboard map) and the
     // button the game gives each action on a gamepad:
     //   move W A S D, camera I J K L, jump Space, interact E, attack F, weapon swap 1, pause Esc,
@@ -376,6 +386,20 @@ public final class TugboatSkin {
             // after XServerDisplayActivity has shown the shortcut's controls profile
             handler.postDelayed(this::applyStyle, 800);
             handler.postDelayed(syncLoop, 1000);
+        }
+
+        /** The app went to the background: let go of every key so nothing stays held. */
+        void onAppPause() {
+            releaseEverything();
+            invalidate();
+        }
+
+        /** Back from the background: put the game view and CRT back as the style wants, redraw. */
+        void onAppResume() {
+            releaseEverything();
+            handler.post(this::syncLayout);
+            handler.postDelayed(this::syncLayout, 400);
+            invalidate();
         }
 
         @Override
@@ -683,18 +707,57 @@ public final class TugboatSkin {
             return true;
         }
 
+        /** How far outside a button or the D-pad a touch still counts (art pixels, about a fingertip). */
+        private static final float NEAR_MISS = 40f;
+
+        /**
+         * Buttons and the D-pad come before the sticks: the sticks' wide touch circles used to
+         * reach over the bottom of A and of the D-pad and take those presses. Where two buttons'
+         * areas overlap (the face buttons), the nearer button wins; a touch just outside every
+         * button goes to the nearest one, and only then to a stick.
+         */
         private Object hitTest(Layout layout, float ax, float ay) {
-            for (Stick st : layout.sticks) {
-                float dx = ax - st.cx, dy = ay - st.cy;
-                if (dx * dx + dy * dy <= st.touchRadius * st.touchRadius) return st;
+            Button best = null;
+            float bestDist = Float.MAX_VALUE;
+            for (Button b : layout.buttons) {
+                if (!b.hit.contains(ax, ay)) continue;
+                float dx = ax - b.hit.centerX(), dy = ay - b.hit.centerY();
+                float dist = dx * dx + dy * dy;
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    best = b;
+                }
             }
+            if (best != null) return best;
             DPad d = layout.dpad;
             if (d != null) {
                 float dx = ax - d.cx, dy = ay - d.cy;
                 float r = d.hitRadius * 1.1f;
                 if (dx * dx + dy * dy <= r * r) return d;
             }
-            for (Button b : layout.buttons) if (b.hit.contains(ax, ay)) return b;
+            Object near = null;
+            float nearDist = NEAR_MISS;
+            for (Button b : layout.buttons) {
+                float dx = Math.max(Math.max(b.hit.left - ax, 0f), ax - b.hit.right);
+                float dy = Math.max(Math.max(b.hit.top - ay, 0f), ay - b.hit.bottom);
+                float dist = (float) Math.hypot(dx, dy);
+                if (dist < nearDist) {
+                    nearDist = dist;
+                    near = b;
+                }
+            }
+            if (d != null) {
+                float dist = (float) Math.hypot(ax - d.cx, ay - d.cy) - d.hitRadius * 1.1f;
+                if (dist < nearDist) {
+                    nearDist = dist;
+                    near = d;
+                }
+            }
+            if (near != null) return near;
+            for (Stick st : layout.sticks) {
+                float dx = ax - st.cx, dy = ay - st.cy;
+                if (dx * dx + dy * dy <= st.touchRadius * st.touchRadius) return st;
+            }
             return null;
         }
 
